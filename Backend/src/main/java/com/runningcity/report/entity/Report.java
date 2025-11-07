@@ -1,11 +1,11 @@
-package com.runningcity.recordlist.entity;
+package com.runningcity.report.entity;
 
 import jakarta.persistence.*;
 import java.time.OffsetDateTime;
 
 @Entity
 @Table(name = "run_session")
-public class MonthlyRunSession {
+public class Report {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

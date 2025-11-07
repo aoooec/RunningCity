@@ -1,23 +1,24 @@
-package com.runningcity.recordlist.service;
+package com.runningcity.report.service;
 
-import com.runningcity.recordlist.dto.MonthlyRunningResponse;
-import com.runningcity.recordlist.entity.MonthlyRunSession;
-import com.runningcity.recordlist.repository.MonthlyRunSessionRepository;
 import org.springframework.stereotype.Service;
+
+import com.runningcity.report.dto.ReportResponse;
+import com.runningcity.report.entity.Report;
+import com.runningcity.report.repository.ReportRepository;
 
 import java.time.*;
 import java.util.*;
 
 @Service
-public class MonthlyRunningService {
+public class ReportService {
 
-    private final MonthlyRunSessionRepository repository;
+    private final ReportRepository repository;
 
-    public MonthlyRunningService(MonthlyRunSessionRepository repository) {
+    public ReportService(ReportRepository repository) {
         this.repository = repository;
     }
 
-    public MonthlyRunningResponse getMonthly(String userId, int year, int month) {
+    public ReportResponse getMonthly(String userId, int year, int month) {
         ZoneId zone = ZoneId.of("Asia/Seoul");
         LocalDate first = LocalDate.of(year, month, 1);
         LocalDate firstNext = first.plusMonths(1);
@@ -25,18 +26,18 @@ public class MonthlyRunningService {
         OffsetDateTime start = first.atStartOfDay(zone).toOffsetDateTime();
         OffsetDateTime end = firstNext.atStartOfDay(zone).toOffsetDateTime();
 
-        List<MonthlyRunSession> sessions = repository.findMonthlySessions(userId, start, end);
+        List<Report> sessions = repository.findMonthlySessions(userId, start, end);
 
         // calendar
         LocalDate endDate = first.withDayOfMonth(first.lengthOfMonth());
         Map<Integer, Boolean> hasRecordByDay = new HashMap<>();
-        for (MonthlyRunSession rs : sessions) {
+        for (Report rs : sessions) {
             LocalDate d = rs.getStartTime().atZoneSameInstant(zone).toLocalDate();
             hasRecordByDay.put(d.getDayOfMonth(), true);
         }
-        List<MonthlyRunningResponse.CalendarDay> calendarDays = new ArrayList<>();
+        List<ReportResponse.CalendarDay> calendarDays = new ArrayList<>();
         for (int d = 1; d <= endDate.getDayOfMonth(); d++) {
-            calendarDays.add(new MonthlyRunningResponse.CalendarDay(d, hasRecordByDay.getOrDefault(d, false)));
+            calendarDays.add(new ReportResponse.CalendarDay(d, hasRecordByDay.getOrDefault(d, false)));
         }
 
         // summary
@@ -51,15 +52,15 @@ public class MonthlyRunningService {
                     .average()
                     .orElse(0);
         }
-        MonthlyRunningResponse.MonthSummary summary = new MonthlyRunningResponse.MonthSummary(
+        ReportResponse.MonthSummary summary = new ReportResponse.MonthSummary(
                 round1(totalDistanceKm),
                 totalRuns,
                 toPaceString(avgPaceSec)
         );
 
         // records
-        List<MonthlyRunningResponse.RunningRecordDto> records = sessions.stream()
-                .map(rs -> new MonthlyRunningResponse.RunningRecordDto(
+        List<ReportResponse.RunningRecordDto> records = sessions.stream()
+                .map(rs -> new ReportResponse.RunningRecordDto(
                         rs.getStartTime().atZoneSameInstant(zone).toLocalDate().toString(),
                         rs.getTotalDistance() != null ? rs.getTotalDistance() / 1000.0 : 0.0,
                         toPaceString(rs.getAvgPace()),
@@ -68,7 +69,7 @@ public class MonthlyRunningService {
                 ))
                 .toList();
 
-        return new MonthlyRunningResponse(
+        return new ReportResponse(
                 year,
                 month,
                 summary,
