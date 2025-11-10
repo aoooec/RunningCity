@@ -11,7 +11,7 @@ import java.util.List;
 
 public interface ReportRepository extends JpaRepository<Report, Long> {
 
-    @Query("select rs from MonthlyRunSession rs " +
+    @Query("select rs from Report rs " +
            "where rs.userId = :userId and rs.startTime >= :start and rs.startTime < :end " +
            "order by rs.startTime desc")
     List<Report> findMonthlySessions(
