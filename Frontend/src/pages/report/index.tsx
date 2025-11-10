@@ -45,7 +45,7 @@ export default function RecordListPage() {
   useEffect(() => {
     setLoading(true);
     fetch(
-      `http://localhost:8080/api/v1/recordlist/month?userId=${userId}&year=${year}&month=${month}`
+      `http://localhost:8080/api/v1/report?userId=${userId}&year=${year}&month=${month}`
     )
       .then((res) => res.json())
       .then((json) => {

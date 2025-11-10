@@ -1,8 +1,8 @@
-package com.runningcity.recordlist.dto;
+package com.runningcity.report.dto;
 
 import java.util.List;
 
-public record MonthlyRunningResponse(
+public record ReportResponse(
         int year,
         int month,
         MonthSummary monthSummary,
