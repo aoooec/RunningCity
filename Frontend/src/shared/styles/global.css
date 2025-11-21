@@ -1,0 +1,141 @@
+/* ===== WebView 최적화 ===== */
+
+/* 모든 요소 터치 최적화 */
+* {
+  -webkit-tap-highlight-color: transparent; /* 탭 하이라이트 제거 */
+  -webkit-touch-callout: none; /* 길게 누르기 메뉴 제거 */
+  -webkit-user-select: none; /* 텍스트 선택 방지 */
+  -moz-user-select: none;
+  -ms-user-select: none;
+  user-select: none;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* body, html 전체 화면 설정 */
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  min-height: 100%;
+  /* overflow: hidden; 바운스 효과 방지 */
+  /* position: fixed; 스크롤 바운스 방지 */
+  font-family: var(--font-sans);
+  background-color: var(--color-custom-black);
+  color: var(--color-custom-white);
+}
+
+body {
+  padding-top: env(safe-area-inset-top, 0);
+  padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+/* root div 스크롤 가능하게 */
+#root {
+  width: 100%;
+  min-height: 100dvh;
+  min-height: 100vh;
+  min-height: -webkit-fill-available;
+
+  display: flex;
+  flex-direction: column;
+
+  overflow: hidden;
+  overscroll-behavior-y: none; /* 바운스/풀투리프레시 방지 */
+  -webkit-overflow-scrolling: touch; /* iOS 부드러운 스크롤 */
+}
+
+/* 입력 필드는 선택 가능하게 (필요 시) */
+input,
+textarea,
+[contenteditable="true"] {
+  -webkit-user-select: text !important;
+  -moz-user-select: text !important;
+  -ms-user-select: text !important;
+  user-select: text !important;
+}
+
+/* 버튼 터치 최적화 */
+button,
+a {
+  touch-action: manipulation; /* 더블탭 줌 방지 */
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+
+/* 이미지 드래그 방지 */
+img {
+  -webkit-user-drag: none;
+  -khtml-user-drag: none;
+  -moz-user-drag: none;
+  -o-user-drag: none;
+  user-drag: none;
+}
+
+/* 캐릭터 카드 스타일*/
+.chip-frame {
+  background: linear-gradient(135deg, #1d2333, #0b0f18 40%, #2a334d 80%, #0a0d14);
+  border-radius: 16px;
+  position: relative;
+}
+
+.chip-frame::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 16px;
+  padding: 2px;
+  background: linear-gradient(120deg, #00faff, #604bff, #00c7ff);
+  background-size: 300% 300%;
+  animation: chipGlow 5s ease infinite;
+  z-index: -1;
+}
+
+/* 홀로그램 효과 */
+.hologram {
+  background: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.08) 0px,
+    rgba(255, 255, 255, 0.08) 2px,
+    transparent 2px,
+    transparent 4px
+  );
+  mix-blend-mode: overlay;
+}
+
+@keyframes chipGlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+/* 캐릭터 카드 스타일 end*/
+
+/* 위아래 float 애니메이션 */
+@keyframes float {
+  0% {
+    transform: translateY(5px);
+  }
+  50% {
+    transform: translateY(-3px);
+  }
+  100% {
+    transform: translateY(5px);
+  }
+}
+
+@layer utilities {
+  .animate-float {
+    animation: float 3s ease-in-out infinite;
+  }
+}

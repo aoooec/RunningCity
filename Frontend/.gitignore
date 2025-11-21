@@ -35,6 +35,7 @@ test-results/
 
 # Editor directories and files
 .vscode/*
+.vscode
 !.vscode/extensions.json
 .idea/
 .DS_Store
@@ -49,6 +50,5 @@ Thumbs.db
 desktop.ini
 
 # Package managers
-package-lock.json
 yarn-error.log*
 pnpm-debug.log*

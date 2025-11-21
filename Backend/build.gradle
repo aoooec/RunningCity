@@ -2,6 +2,7 @@ plugins {
     id 'java' //Gradle에서 자바 프로젝트로 인식하게 함
     id 'org.springframework.boot' version '3.4.9'//Spring Boot 실행 및 빌드 관련 기능 활성화
     id 'io.spring.dependency-management' version '1.1.7'//의존성 버전 관리 자동화 (Spring Boot BOM 사용)
+    id 'com.google.cloud.tools.jib' version '3.4.3'
 }
 
 group = 'com.runningcity'
@@ -26,12 +27,21 @@ repositories {
 
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa'//데이터베이스 ORM
-    implementation 'org.springframework.boot:spring-boot-starter-security'//인증/인가
+//    implementation 'org.springframework.boot:spring-boot-starter-security'//인증/인가
+    implementation 'org.springframework.security:spring-security-crypto' // 나중에 위에 주석 풀기
     implementation 'org.springframework.boot:spring-boot-starter-web'//REST API 서버
     implementation 'org.springframework.boot:spring-boot-starter-validation'//DTO 검증
 
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
     compileOnly 'org.projectlombok:lombok' //lombok - 어노테이션 처리기.
     annotationProcessor 'org.projectlombok:lombok' //lombok - 어노테이션 처리기.
+
+    // ✅ Redis 의존성 추가
+    implementation 'org.springframework.boot:spring-boot-starter-data-redis'
+    implementation 'org.springframework.boot:spring-boot-starter-cache'
+
+    // PostgreSQL 드라이버
+    runtimeOnly 'org.postgresql:postgresql'
 
     testImplementation platform('org.junit:junit-bom:5.10.0')
     testImplementation 'org.junit.jupiter:junit-jupiter'
@@ -39,7 +49,6 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test' //Spring Boot + JUnit + Mockito 통합 환경이 전부 세팅
     testImplementation 'org.springframework.security:spring-security-test' // Spring Security 테스트 전용 라이브러리
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher' // JUnit Platform을 실행(run)할 때 필요한 런타임 구성요소
-
 }
 
 tasks.withType(JavaCompile) {
@@ -50,4 +59,14 @@ tasks.withType(JavaCompile) {
 
 tasks.named('test') { //Gradle의 Lazy Configuration API - Gradle이 모든 태스크를 다 정의한 뒤에, 'test'라는 이름을 가진 태스크를 찾아서 필요할 때만 설정을 적용
     useJUnitPlatform()
+}
+
+jib {
+    to {
+        image = 'local/backend:develop'
+    }
+    container {
+        ports = ['8080']
+        jvmFlags = ['-Duser.timezone=Asia/Seoul']
+    }
 }
