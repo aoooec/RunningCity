@@ -1,6 +1,5 @@
 package com.runningcity.report.controller;
 
-import com.runningcity.global.client.gms.OpenAiClient;
 import com.runningcity.global.response.ApiResponse;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.dto.ReportDetailResponse;
@@ -11,7 +10,6 @@ import org.springframework.web.bind.annotation.*;
 
 import com.runningcity.report.dto.ReportResponse;
 import com.runningcity.report.service.ReportService;
-
 
 @RestController
 @RequiredArgsConstructor
@@ -40,7 +38,6 @@ public class ReportController {
             @PathVariable("sid") Long sessionId
             // ,@AuthenticationPrincipal(expression = "userId") Long userId // 프로젝트에 맞춰 수정
     ) {
-
         ReportDetailResponse data = reportService.getReportDetail(userId, sessionId);
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS, data));
     }
