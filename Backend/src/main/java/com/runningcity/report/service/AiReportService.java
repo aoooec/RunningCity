@@ -3,8 +3,6 @@ package com.runningcity.report.service;
 import com.runningcity.global.client.gms.OpenAiClient;
 import com.runningcity.onboarding.entity.UserPreference;
 import com.runningcity.onboarding.repository.UserPreferenceRepository;
-import com.runningcity.report.entity.RunAiReport;
-import com.runningcity.report.repository.RunAiReportRepository;
 import com.runningcity.report.repository.RunSessionRepository;
 import com.runningcity.run.dto.FinishRequest;
 import com.runningcity.run.dto.WatchUploadRequest;
@@ -14,7 +12,7 @@ import com.runningcity.run.entity.RunSession;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.scheduling.annotation.Async;
 
 @Slf4j
 @Service
@@ -22,8 +20,8 @@ import org.springframework.transaction.annotation.Transactional;
 public class AiReportService {
     private final OpenAiClient aiClient;
     private final UserPreferenceRepository preferenceRepository;
-    private final RunAiReportRepository aiReportRepository;
     private final RunSessionRepository runSessionRepository;
+    private final AiReportWriteService aiReportWriteService;
 
     private static final String MODEL = "gpt-4.1-mini";
 
@@ -45,11 +43,23 @@ public class AiReportService {
             """;
 
     /**
+     * 세션 종료 시 비동기 생성용 래퍼
+     * 컨트롤러에서는 이 메서드만 호출
+     */
+    @Async
+    public void generateAndSaveAsync(long userId, long sessionId, RunSessionPayload req) {
+        try {
+            generateAndSave(userId, sessionId, req);
+        } catch (Exception e) {
+            log.error("[AI REPORT] 비동기 생성 실패. userId={}, sessionId={}", userId, sessionId, e);
+        }
+    }
+
+    /**
      * 세션 종료 시 바로 호출되는 AI 리포트 생성
      * 실패시 null 반환, DB 저장 X
      * */
-    @Transactional
-    public String generateAndSave(long userId, long sessionId, RunSessionPayload req) {
+    public void generateAndSave(long userId, long sessionId, RunSessionPayload req) {
         UserPreference pref = preferenceRepository.findByUser_UserId(userId)
                 .orElseThrow(() -> new IllegalStateException("유저 온보딩 정보를 찾을 수 없습니다."));
 
@@ -105,32 +115,23 @@ public class AiReportService {
             content = aiClient.chat(MODEL, SYSTEM_PROMPT, userPrompt);
         } catch (Exception e) {
             log.error("[AI REPORT] OpenAI 호출 실패. userId={}, sessionId={}", userId, sessionId, e);
-            return null;
+            return;
         }
 
         if (content == null || content.isBlank()) {
             log.warn("[AI REPORT] 빈 응답. userId={}, sessionId={}", userId, sessionId);
-            return null;
+            return;
         }
 
         RunSession session = runSessionRepository.getReferenceById(sessionId);
 
-        aiReportRepository.save(
-                RunAiReport.builder()
-                        .runSession(session)
-                        .model(MODEL)
-                        .content(content)
-                        .build()
-        );
-
-        return content;
+        aiReportWriteService.saveAiReport(session, MODEL, content);
     }
 
     /**
      * 재요청 API용
      * FinishRequest 없이 RunSession + UserPreference 기반으로 생성
      */
-    @Transactional
     public String generateFromSession(long userId, long sessionId) {
         UserPreference pref = preferenceRepository.findByUser_UserId(userId)
                 .orElseThrow(() -> new IllegalStateException("유저 온보딩 정보를 찾을 수 없습니다."));
@@ -184,13 +185,7 @@ public class AiReportService {
             return null;
         }
 
-        aiReportRepository.save(
-                RunAiReport.builder()
-                        .runSession(session)
-                        .model(MODEL)
-                        .content(content)
-                        .build()
-        );
+        aiReportWriteService.saveAiReport(session, MODEL, content);
 
         return content;
     }
