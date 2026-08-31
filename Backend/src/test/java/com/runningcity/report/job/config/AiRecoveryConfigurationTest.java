@@ -2,6 +2,11 @@ package com.runningcity.report.job.config;
 
 import com.runningcity.report.job.service.AiJobCreationService;
 import com.runningcity.report.job.port.AiModelPort;
+import com.runningcity.report.job.service.AiJobQueryService;
+import com.runningcity.report.service.AiGenerationModeRouter;
+import com.runningcity.report.service.AiReportService;
+import com.runningcity.report.service.LegacyAiGenerationModeRouter;
+import com.runningcity.report.service.RecoveryAiGenerationModeRouter;
 import com.runningcity.run.port.RunCompletionJobPort;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -16,10 +21,14 @@ class AiRecoveryConfigurationTest {
 
     @Test
     void defaultLegacyModeHasExactlyOneNoOpCompletionPort() {
-        runner.run(context -> {
-            assertThat(context).hasSingleBean(RunCompletionJobPort.class);
-            assertThat(context).doesNotHaveBean(AiJobCreationService.class);
-        });
+        runner.withBean(AiReportService.class, () -> mock(AiReportService.class))
+                .run(context -> {
+                    assertThat(context).hasSingleBean(RunCompletionJobPort.class);
+                    assertThat(context).doesNotHaveBean(AiJobCreationService.class);
+                    assertThat(context).hasSingleBean(AiGenerationModeRouter.class);
+                    assertThat(context.getBean(AiGenerationModeRouter.class))
+                            .isInstanceOf(LegacyAiGenerationModeRouter.class);
+                });
     }
 
     @Test
@@ -34,10 +43,14 @@ class AiRecoveryConfigurationTest {
                 )
                 .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
                 .withBean(AiModelPort.class, () -> mock(AiModelPort.class))
+                .withBean(AiJobQueryService.class, () -> mock(AiJobQueryService.class))
                 .run(context -> {
                     assertThat(context).hasSingleBean(RunCompletionJobPort.class);
                     assertThat(context.getBean(RunCompletionJobPort.class))
                             .isInstanceOf(AiJobCreationService.class);
+                    assertThat(context).hasSingleBean(AiGenerationModeRouter.class);
+                    assertThat(context.getBean(AiGenerationModeRouter.class))
+                            .isInstanceOf(RecoveryAiGenerationModeRouter.class);
                 });
     }
 
@@ -45,6 +58,7 @@ class AiRecoveryConfigurationTest {
     void recoveryModeWithoutExplicitAttemptBudgetFailsClosed() {
         runner.withPropertyValues("runningcity.ai.recovery.mode=RECOVERY_CONTRACT")
                 .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(AiJobQueryService.class, () -> mock(AiJobQueryService.class))
                 .run(context -> assertThat(context).hasFailed());
     }
 
@@ -58,6 +72,7 @@ class AiRecoveryConfigurationTest {
                         "runningcity.ai.recovery.backoff[0]=1s"
                 )
                 .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(AiJobQueryService.class, () -> mock(AiJobQueryService.class))
                 .withBean("firstPort", AiModelPort.class, () -> mock(AiModelPort.class))
                 .withBean("secondPort", AiModelPort.class, () -> mock(AiModelPort.class))
                 .run(context -> assertThat(context).hasFailed());

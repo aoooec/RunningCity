@@ -3,7 +3,8 @@ package com.runningcity.report.controller;
 import com.runningcity.global.response.ApiResponse;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.dto.ReportDetailResponse;
-import com.runningcity.report.service.AiReportService;
+import com.runningcity.report.dto.AiReportGenerationResponse;
+import com.runningcity.report.service.AiGenerationModeRouter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -18,7 +19,7 @@ public class ReportController {
 
     private final ReportService reportService;
     // private static final long userId = 1L;
-    private final AiReportService aiReportService;
+    private final AiGenerationModeRouter generationRouter;
 
 
     @GetMapping    // ← /report?userId=...&year=...&month=...
@@ -46,15 +47,17 @@ public class ReportController {
      * AI 리포트만 생성하는 엔드포인트 (런 세션 종료시 생성 실패한 경우)
      * */
     @PostMapping("/{sid}/ai")
-    public ResponseEntity<ApiResponse<ReportDetailResponse.AiReport>> regenerateAiReport(
+    public ResponseEntity<ApiResponse<AiReportGenerationResponse>> regenerateAiReport(
             @RequestParam Long userId,
             @PathVariable("sid") Long sessionId
     ) {
-        String content = aiReportService.generateFromSession(userId, sessionId);
-
-        ReportDetailResponse.AiReport dto = (content != null) ? new ReportDetailResponse.AiReport(content) : null;
-
-        return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS, dto));
+        AiReportGenerationResponse response = generationRouter.manual(userId, sessionId);
+        int status = "LEGACY".equals(response.mode()) ? 200 : switch (response.state()) {
+            case "WAITING_FOR_INPUTS", "PENDING", "PROCESSING", "FAILED_RETRYABLE" -> 202;
+            case "NOT_ELIGIBLE", "FAILED_FINAL" -> 409;
+            default -> 200;
+        };
+        return ResponseEntity.status(status)
+                .body(ApiResponse.success(CommonResponseCode.SUCCESS, response));
     }
 }
-

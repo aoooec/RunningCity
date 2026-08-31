@@ -3,6 +3,11 @@ package com.runningcity.report.job.config;
 import com.runningcity.report.job.input.V1ReportCompatInputFactory;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.service.AiJobCreationService;
+import com.runningcity.report.job.service.AiJobQueryService;
+import com.runningcity.report.service.AiGenerationModeRouter;
+import com.runningcity.report.service.AiReportService;
+import com.runningcity.report.service.LegacyAiGenerationModeRouter;
+import com.runningcity.report.service.RecoveryAiGenerationModeRouter;
 import com.runningcity.run.port.RunCompletionJobPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -61,5 +66,30 @@ public class AiRecoveryConfiguration {
             AiRecoveryProperties properties
     ) {
         return new AiRecoveryProviderGuard(ports.orderedStream().toList(), properties);
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery",
+            name = "mode",
+            havingValue = "LEGACY",
+            matchIfMissing = true
+    )
+    AiGenerationModeRouter legacyAiGenerationModeRouter(
+            AiReportService legacyService
+    ) {
+        return new LegacyAiGenerationModeRouter(legacyService);
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery",
+            name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    AiGenerationModeRouter recoveryAiGenerationModeRouter(
+            AiJobQueryService queryService
+    ) {
+        return new RecoveryAiGenerationModeRouter(queryService);
     }
 }
