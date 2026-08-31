@@ -66,7 +66,12 @@ public final class AiJobWorker {
             if (result.content() == null || result.content().isBlank()) {
                 return finishFailure(claim, AiJobErrorCode.BLANK_RESPONSE);
             }
-            return RunOutcome.MODEL_RESULT_READY;
+            AiJobState completed = attemptService.completeSuccess(
+                    claim, workerId, result, clock.instant()
+            );
+            return completed == AiJobState.SUCCEEDED
+                    ? RunOutcome.SUCCEEDED
+                    : RunOutcome.FAILED_FINAL;
         } catch (AiModelFailure failure) {
             return finishFailure(claim, failure.errorCode());
         }
@@ -113,6 +118,6 @@ public final class AiJobWorker {
         NO_JOB,
         FAILED_RETRYABLE,
         FAILED_FINAL,
-        MODEL_RESULT_READY
+        SUCCEEDED
     }
 }

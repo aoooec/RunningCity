@@ -9,6 +9,7 @@ import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.ConcurrencyFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
@@ -122,6 +123,88 @@ class AiJobWorkerContractTest {
         assertEquals(1, recovery.recoverExpiredLeases(clock.instant()));
         assertEquals("PENDING", jobString(jdbc, leaseJob, "state"));
         assertEquals("LEASE_EXPIRED", attemptOutcome(jdbc, leaseJob, 1));
+        closeJob(jdbc, leaseJob);
+
+        long successJob = insertPendingJob(jdbc, userId, "worker-success", 3);
+        ScriptedPort success = new ScriptedPort(
+                new AiModelResult("fake-v1", "정상 합성 결과")
+        );
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            AiJobWorker worker = worker(
+                    "success-worker", claims, attempts, retry, success,
+                    properties, clock, executor
+            );
+            assertEquals(AiJobWorker.RunOutcome.SUCCEEDED, worker.runOne());
+            assertEquals(AiJobWorker.RunOutcome.NO_JOB, worker.runOne());
+        }
+        assertEquals("SUCCEEDED", jobString(jdbc, successJob, "state"));
+        assertEquals("SUCCEEDED", attemptOutcome(jdbc, successJob, 1));
+        assertEquals(1L, reportCount(jdbc, successJob));
+        assertEquals(1, success.calls);
+
+        long conflictJob = insertPendingJob(jdbc, userId, "worker-conflict", 3);
+        long conflictSession = sessionId(jdbc, conflictJob);
+        jdbc.sql("""
+                INSERT INTO run_ai_report (session_id, content, model)
+                VALUES (:sessionId, 'existing', 'legacy')
+                """).param("sessionId", conflictSession).update();
+        ScriptedPort conflict = new ScriptedPort(
+                new AiModelResult("fake-v1", "새 결과")
+        );
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            assertEquals(
+                    AiJobWorker.RunOutcome.FAILED_FINAL,
+                    worker("conflict-worker", claims, attempts, retry, conflict,
+                            properties, clock, executor).runOne()
+            );
+        }
+        assertEquals(
+                "REPORT_ALREADY_EXISTS",
+                jobString(jdbc, conflictJob, "last_error_code")
+        );
+        assertEquals("existing", reportContent(jdbc, conflictJob));
+        assertEquals(1L, reportCount(jdbc, conflictJob));
+
+        long staleSuccessJob = insertPendingJob(
+                jdbc, userId, "worker-stale-success", 3
+        );
+        var staleSuccessClaim = claims.claimNext(
+                "stale-success", clock.instant(), clock.instant().plusSeconds(2)
+        ).orElseThrow();
+        attempts.markProviderCallStarted(
+                staleSuccessClaim, "stale-success", clock.instant()
+        );
+        clock.advance(Duration.ofSeconds(3));
+        assertThrows(
+                ConcurrencyFailureException.class,
+                () -> attempts.completeSuccess(
+                        staleSuccessClaim,
+                        "stale-success",
+                        new AiModelResult("fake-v1", "late"),
+                        clock.instant()
+                )
+        );
+        assertEquals(0L, reportCount(jdbc, staleSuccessJob));
+        assertEquals("NOT_FINISHED", attemptOutcome(jdbc, staleSuccessJob, 1));
+        assertEquals(1, recovery.recoverExpiredLeases(clock.instant()));
+        closeJob(jdbc, staleSuccessJob);
+
+        long rollbackJob = insertPendingJob(jdbc, userId, "worker-rollback", 3);
+        ScriptedPort invalidModel = new ScriptedPort(
+                new AiModelResult("x".repeat(51), "result")
+        );
+        try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            assertThrows(
+                    DataIntegrityViolationException.class,
+                    () -> worker(
+                            "rollback-worker", claims, attempts, retry, invalidModel,
+                            properties, clock, executor
+                    ).runOne()
+            );
+        }
+        assertEquals("PROCESSING", jobString(jdbc, rollbackJob, "state"));
+        assertEquals("NOT_FINISHED", attemptOutcome(jdbc, rollbackJob, 1));
+        assertEquals(0L, reportCount(jdbc, rollbackJob));
     }
 
     private AiJobWorker worker(
@@ -219,6 +302,36 @@ class AiJobWorkerContractTest {
                 SELECT COALESCE(sum(provider_call_count), 0)
                 FROM ai_generation_attempt WHERE job_id = :id
                 """).param("id", jobId).query(Long.class).single();
+    }
+
+    private void closeJob(JdbcClient jdbc, long jobId) {
+        jdbc.sql("""
+                UPDATE ai_generation_job
+                SET state='FAILED_FINAL', last_error_code='INPUT_INVALID',
+                    completed_at=CURRENT_TIMESTAMP
+                WHERE job_id=:id AND state='PENDING'
+                """).param("id", jobId).update();
+    }
+
+    private long sessionId(JdbcClient jdbc, long jobId) {
+        return jdbc.sql("SELECT session_id FROM ai_generation_job WHERE job_id=:id")
+                .param("id", jobId).query(Long.class).single();
+    }
+
+    private long reportCount(JdbcClient jdbc, long jobId) {
+        return jdbc.sql("""
+                SELECT count(*) FROM run_ai_report report
+                JOIN ai_generation_job job ON job.session_id = report.session_id
+                WHERE job.job_id = :id
+                """).param("id", jobId).query(Long.class).single();
+    }
+
+    private String reportContent(JdbcClient jdbc, long jobId) {
+        return jdbc.sql("""
+                SELECT report.content FROM run_ai_report report
+                JOIN ai_generation_job job ON job.session_id = report.session_id
+                WHERE job.job_id = :id
+                """).param("id", jobId).query(String.class).single();
     }
 
     private String attemptOutcome(JdbcClient jdbc, long jobId, int attemptNo) {

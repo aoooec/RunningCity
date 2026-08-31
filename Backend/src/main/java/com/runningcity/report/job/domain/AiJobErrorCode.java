@@ -10,6 +10,7 @@ public enum AiJobErrorCode {
     BLANK_RESPONSE(false),
     VALIDATION_SCHEMA(false),
     VALIDATION_DOMAIN(false),
+    REPORT_ALREADY_EXISTS(false),
     RETRY_EXHAUSTED_TIMEOUT(false),
     RETRY_EXHAUSTED_RATE_LIMIT(false),
     RETRY_EXHAUSTED_PROVIDER_5XX(false),
