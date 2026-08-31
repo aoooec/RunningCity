@@ -16,17 +16,27 @@ class AiReportGenerationControllerTest {
     );
 
     @Test
-    void pendingAndRetryableReturnAccepted() {
-        assertStatus("PENDING", 202);
-        assertStatus("FAILED_RETRYABLE", 202);
+    void runnableStatesReturnAcceptedWithStableDataContract() {
+        assertRecovery("PENDING", "WAIT", null, 202);
+        assertRecovery("PROCESSING", "WAIT", null, 202);
+        assertRecovery(
+                "FAILED_RETRYABLE", "WAIT_FOR_DURABLE_RETRY", "PROVIDER_5XX", 202
+        );
     }
 
     @Test
-    void successReturnsOkAndFinalOrIneligibleReturnsConflict() {
-        assertStatus("SUCCEEDED", 200);
-        assertStatus("WAITING_FOR_INPUTS", 409);
-        assertStatus("FAILED_FINAL", 409);
-        assertStatus("NOT_ELIGIBLE", 409);
+    void nonRunnableStatesReturnConflictWithStableDataContract() {
+        assertRecovery("WAITING_FOR_INPUTS", "WAIT_FOR_INPUTS", null, 409);
+        assertRecovery("FAILED_FINAL", "NONE", "ATTEMPTS_EXHAUSTED", 409);
+        assertRecovery("NOT_ELIGIBLE", "NONE", "NOT_ELIGIBLE", 409);
+        assertRecovery(
+                "FAILED_FINAL", "NONE", "REPORT_MISSING_AFTER_SUCCESS", 409
+        );
+    }
+
+    @Test
+    void successfulRecoveryReturnsOkWithStableDataContract() {
+        assertRecovery("SUCCEEDED", "NONE", null, 200);
     }
 
     @Test
@@ -38,12 +48,22 @@ class AiReportGenerationControllerTest {
         var result = controller.regenerateAiReport(7L, 11L);
 
         assertEquals(200, result.getStatusCode().value());
+        assertEquals(200, result.getBody().getStatus());
+        assertEquals("COMMON_2000", result.getBody().getCode());
+        assertEquals("요청이 성공적으로 처리되었습니다.", result.getBody().getMessage());
+        assertEquals("FAILED_FINAL", result.getBody().getData().state());
+        assertEquals("NONE", result.getBody().getData().nextAction());
         assertEquals("LEGACY_NO_RESULT", result.getBody().getData().errorCode());
     }
 
-    private void assertStatus(String state, int expected) {
+    private void assertRecovery(
+            String state,
+            String nextAction,
+            String errorCode,
+            int expected
+    ) {
         when(router.manual(7L, 11L)).thenReturn(new AiReportGenerationResponse(
-                "RECOVERY_CONTRACT", state, "NONE", null, null
+                "RECOVERY_CONTRACT", state, nextAction, errorCode, null
         ));
         var result = controller.regenerateAiReport(7L, 11L);
         assertEquals(expected, result.getStatusCode().value());
@@ -64,5 +84,8 @@ class AiReportGenerationControllerTest {
                 },
                 result.getBody().getMessage()
         );
+        assertEquals(state, result.getBody().getData().state());
+        assertEquals(nextAction, result.getBody().getData().nextAction());
+        assertEquals(errorCode, result.getBody().getData().errorCode());
     }
 }

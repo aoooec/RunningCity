@@ -26,6 +26,9 @@ class AiJobQueryServiceTest {
         AiReportGenerationResponse duplicate = fixture.request(owner, session);
 
         assertEquals("PENDING", first.state());
+        assertEquals("WAIT", first.nextAction());
+        assertEquals(null, first.errorCode());
+        assertEquals(null, first.content());
         assertEquals(first, duplicate);
         assertEquals(1L, fixture.count("ai_generation_input", session));
         assertEquals(1L, fixture.count("ai_generation_job", session));
@@ -40,14 +43,21 @@ class AiJobQueryServiceTest {
         assertEquals("PENDING", fixture.request(owner, session).state());
 
         fixture.jobState(session, "PROCESSING", null);
-        assertEquals("PROCESSING", fixture.request(owner, session).state());
+        AiReportGenerationResponse processing = fixture.request(owner, session);
+        assertEquals("PROCESSING", processing.state());
+        assertEquals("WAIT", processing.nextAction());
         fixture.jobState(session, "FAILED_RETRYABLE", "PROVIDER_5XX");
+        AiReportGenerationResponse retryable = fixture.request(owner, session);
         assertEquals(
                 "WAIT_FOR_DURABLE_RETRY",
-                fixture.request(owner, session).nextAction()
+                retryable.nextAction()
         );
+        assertEquals("PROVIDER_5XX", retryable.errorCode());
         fixture.jobState(session, "FAILED_FINAL", "ATTEMPTS_EXHAUSTED");
-        assertEquals("FAILED_FINAL", fixture.request(owner, session).state());
+        AiReportGenerationResponse failedFinal = fixture.request(owner, session);
+        assertEquals("FAILED_FINAL", failedFinal.state());
+        assertEquals("NONE", failedFinal.nextAction());
+        assertEquals("ATTEMPTS_EXHAUSTED", failedFinal.errorCode());
         fixture.jobState(session, "SUCCEEDED", null);
         AiReportGenerationResponse inconsistent = fixture.request(owner, session);
         assertEquals("FAILED_FINAL", inconsistent.state());
@@ -56,6 +66,8 @@ class AiJobQueryServiceTest {
         fixture.insertReport(session, "stored report");
         AiReportGenerationResponse recovered = fixture.request(owner, session);
         assertEquals("SUCCEEDED", recovered.state());
+        assertEquals("NONE", recovered.nextAction());
+        assertEquals(null, recovered.errorCode());
         assertEquals("stored report", recovered.content());
         assertEquals(0L, fixture.countAttempts(session));
     }
@@ -65,11 +77,15 @@ class AiJobQueryServiceTest {
         Fixture fixture = fixture();
         long noPreference = fixture.user(false, "manual-wait@example.invalid");
         long waiting = fixture.session(noPreference, "manual-wait", "PHONE");
-        assertEquals("WAITING_FOR_INPUTS", fixture.request(noPreference, waiting).state());
+        AiReportGenerationResponse waitingResponse = fixture.request(noPreference, waiting);
+        assertEquals("WAITING_FOR_INPUTS", waitingResponse.state());
+        assertEquals("WAIT_FOR_INPUTS", waitingResponse.nextAction());
 
         long watchOwner = fixture.user(true, "manual-watch@example.invalid");
         long watch = fixture.session(watchOwner, "manual-watch", "WATCH");
-        assertEquals("NOT_ELIGIBLE", fixture.request(watchOwner, watch).state());
+        AiReportGenerationResponse watchResponse = fixture.request(watchOwner, watch);
+        assertEquals("NOT_ELIGIBLE", watchResponse.state());
+        assertEquals("NOT_ELIGIBLE", watchResponse.errorCode());
         assertEquals(0L, fixture.count("ai_generation_job", watch));
         assertEquals(0L, fixture.count("run_ai_report", watch));
     }
