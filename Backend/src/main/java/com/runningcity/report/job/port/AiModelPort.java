@@ -1,0 +1,8 @@
+package com.runningcity.report.job.port;
+
+import java.time.Duration;
+
+@FunctionalInterface
+public interface AiModelPort {
+    AiModelResult generate(AiModelRequest request, Duration timeout);
+}

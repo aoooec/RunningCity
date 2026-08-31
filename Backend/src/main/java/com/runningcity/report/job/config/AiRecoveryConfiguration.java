@@ -1,12 +1,14 @@
 package com.runningcity.report.job.config;
 
 import com.runningcity.report.job.input.V1ReportCompatInputFactory;
+import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.service.AiJobCreationService;
 import com.runningcity.run.port.RunCompletionJobPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 @Configuration
@@ -46,5 +48,18 @@ public class AiRecoveryConfiguration {
                 new V1ReportCompatInputFactory(),
                 maxAttempts
         );
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery",
+            name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    AiRecoveryProviderGuard aiRecoveryProviderGuard(
+            ObjectProvider<AiModelPort> ports,
+            AiRecoveryProperties properties
+    ) {
+        return new AiRecoveryProviderGuard(ports.orderedStream().toList(), properties);
     }
 }

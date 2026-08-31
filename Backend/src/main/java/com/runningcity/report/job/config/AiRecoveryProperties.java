@@ -2,10 +2,17 @@ package com.runningcity.report.job.config;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+
 @ConfigurationProperties(prefix = "runningcity.ai.recovery")
 public class AiRecoveryProperties {
     private AiRecoveryMode mode = AiRecoveryMode.LEGACY;
     private Integer maxAttempts;
+    private Duration providerTimeout;
+    private Duration leaseDuration;
+    private List<Duration> backoff = new ArrayList<>();
 
     public AiRecoveryMode getMode() {
         return mode;
@@ -21,5 +28,29 @@ public class AiRecoveryProperties {
 
     public void setMaxAttempts(Integer maxAttempts) {
         this.maxAttempts = maxAttempts;
+    }
+
+    public Duration getProviderTimeout() {
+        return providerTimeout;
+    }
+
+    public void setProviderTimeout(Duration providerTimeout) {
+        this.providerTimeout = providerTimeout;
+    }
+
+    public Duration getLeaseDuration() {
+        return leaseDuration;
+    }
+
+    public void setLeaseDuration(Duration leaseDuration) {
+        this.leaseDuration = leaseDuration;
+    }
+
+    public List<Duration> getBackoff() {
+        return List.copyOf(backoff);
+    }
+
+    public void setBackoff(List<Duration> backoff) {
+        this.backoff = new ArrayList<>(backoff);
     }
 }

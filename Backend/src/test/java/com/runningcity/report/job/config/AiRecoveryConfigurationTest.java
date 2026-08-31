@@ -1,6 +1,7 @@
 package com.runningcity.report.job.config;
 
 import com.runningcity.report.job.service.AiJobCreationService;
+import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.run.port.RunCompletionJobPort;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -25,9 +26,14 @@ class AiRecoveryConfigurationTest {
     void recoveryModeHasExactlyOneCreationCompletionPort() {
         runner.withPropertyValues(
                         "runningcity.ai.recovery.mode=RECOVERY_CONTRACT",
-                        "runningcity.ai.recovery.max-attempts=3"
+                        "runningcity.ai.recovery.max-attempts=3",
+                        "runningcity.ai.recovery.provider-timeout=250ms",
+                        "runningcity.ai.recovery.lease-duration=2s",
+                        "runningcity.ai.recovery.backoff[0]=1s",
+                        "runningcity.ai.recovery.backoff[1]=2s"
                 )
                 .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(AiModelPort.class, () -> mock(AiModelPort.class))
                 .run(context -> {
                     assertThat(context).hasSingleBean(RunCompletionJobPort.class);
                     assertThat(context.getBean(RunCompletionJobPort.class))
@@ -39,6 +45,21 @@ class AiRecoveryConfigurationTest {
     void recoveryModeWithoutExplicitAttemptBudgetFailsClosed() {
         runner.withPropertyValues("runningcity.ai.recovery.mode=RECOVERY_CONTRACT")
                 .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void recoveryModeWithTwoProvidersFailsClosed() {
+        runner.withPropertyValues(
+                        "runningcity.ai.recovery.mode=RECOVERY_CONTRACT",
+                        "runningcity.ai.recovery.max-attempts=2",
+                        "runningcity.ai.recovery.provider-timeout=250ms",
+                        "runningcity.ai.recovery.lease-duration=2s",
+                        "runningcity.ai.recovery.backoff[0]=1s"
+                )
+                .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean("firstPort", AiModelPort.class, () -> mock(AiModelPort.class))
+                .withBean("secondPort", AiModelPort.class, () -> mock(AiModelPort.class))
                 .run(context -> assertThat(context).hasFailed());
     }
 }
