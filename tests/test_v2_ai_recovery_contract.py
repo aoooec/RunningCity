@@ -73,12 +73,21 @@ class AiRecoveryContractStaticTest(unittest.TestCase):
         runner = load(RUNNER, "v2_ai_recovery_contract_readiness_test")
         failed = subprocess.CompletedProcess([], 1, stdout="")
         ready = subprocess.CompletedProcess([], 0, stdout="1\n")
-        with mock.patch.object(runner.subprocess, "run", side_effect=[failed, ready]):
+        with mock.patch.object(
+                runner.subprocess, "run", side_effect=[failed, ready]
+        ) as subprocess_run:
             observed = runner.wait(
                 lambda: runner.postgres_ready("exact-container", "secret"),
                 lambda value: value, 1, "POSTGRES_STARTUP_TIMEOUT"
             )
         self.assertTrue(observed)
+        command = subprocess_run.call_args_list[0].args[0]
+        self.assertEqual("exact-container", command[command.index("-h") + 1])
+        self.assertEqual("5432", command[command.index("-p") + 1])
+
+    def test_flyway_has_bounded_connection_retry(self) -> None:
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('"-connectRetries=10", "-connectRetriesInterval=1"', source)
 
     def test_readiness_timeout_stops_with_stable_reason(self) -> None:
         runner = load(RUNNER, "v2_ai_recovery_contract_timeout_test")

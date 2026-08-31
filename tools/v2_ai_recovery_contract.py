@@ -109,7 +109,8 @@ def psql(container: str, password: str, sql: str) -> str:
 def postgres_ready(container: str, password: str) -> bool:
     probe = subprocess.run(
         ["docker", "exec", "-e", f"PGPASSWORD={password}", container,
-         "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", "SELECT 1"],
+         "psql", "-h", container, "-p", "5432", "-U", "postgres",
+         "-d", "runningcity", "-Atqc", "SELECT 1"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
     )
     return probe.returncode == 0 and probe.stdout.strip() == "1"
@@ -250,6 +251,7 @@ def main() -> int:
                  "-v", f"{tree / 'Backend/src/main/resources/db/migration'}:/flyway/sql:ro",
                  "-v", f"{tree / 'deploy/db/flyway/flyway.conf'}:/flyway/conf/contract.conf:ro",
                  FLYWAY, "-configFiles=/flyway/conf/contract.conf",
+                 "-connectRetries=10", "-connectRetriesInterval=1",
                  f"-url=jdbc:postgresql://{database}:5432/runningcity",
                  "-user=postgres", f"-password={password}", "migrate"])
             provider = subprocess.Popen([
@@ -354,6 +356,7 @@ def main() -> int:
             manifest = {"schema_version": 1, "artifact_id": "RCV2-AI-RECOVERY-001",
                         "run_id": run_id, "status": "PASS", "commit": commit,
                         "tree_inventory_sha256": tree_hash,
+                        "flyway_connection_retry": {"retries": 10, "interval_seconds": 1},
                         "local_timing_profiles": {
                             "restart": {"provider_timeout_ms": 5000, "lease_ms": 15000},
                             "short_timeout": {"provider_timeout_ms": 250, "lease_ms": 2000}},

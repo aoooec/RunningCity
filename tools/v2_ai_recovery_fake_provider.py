@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 from pathlib import Path
@@ -18,7 +19,7 @@ class State:
         self.path = path
         self.lock = threading.Lock()
         self.release = threading.Event()
-        with self.connect() as db:
+        with closing(self.connect()) as db:
             db.execute("PRAGMA journal_mode=WAL")
             db.execute("PRAGMA synchronous=FULL")
             db.execute("PRAGMA busy_timeout=5000")
@@ -30,6 +31,7 @@ class State:
                     lifecycle TEXT NOT NULL
                 )
             """)
+            db.commit()
 
     def connect(self) -> sqlite3.Connection:
         return sqlite3.connect(self.path, timeout=5, isolation_level="IMMEDIATE")
@@ -37,7 +39,7 @@ class State:
     def configure(self, outcomes: list[str]) -> None:
         if not outcomes or any(value not in ALLOWED for value in outcomes):
             raise ValueError("invalid outcome sequence")
-        with self.lock, self.connect() as db:
+        with self.lock, closing(self.connect()) as db:
             start = db.execute("SELECT COALESCE(max(position), 0) FROM queue").fetchone()[0]
             db.executemany(
                 "INSERT INTO queue(position, outcome) VALUES (?, ?)",
@@ -46,7 +48,7 @@ class State:
             db.commit()
 
     def start_call(self) -> tuple[int, str]:
-        with self.lock, self.connect() as db:
+        with self.lock, closing(self.connect()) as db:
             consumed = db.execute("SELECT count(*) FROM calls").fetchone()[0]
             row = db.execute(
                 "SELECT outcome FROM queue ORDER BY position LIMIT 1 OFFSET ?", (consumed,)
@@ -60,12 +62,12 @@ class State:
             return cursor, outcome
 
     def finish(self, call_no: int, lifecycle: str) -> None:
-        with self.lock, self.connect() as db:
+        with self.lock, closing(self.connect()) as db:
             db.execute("UPDATE calls SET lifecycle=? WHERE call_no=?", (lifecycle, call_no))
             db.commit()
 
     def snapshot(self) -> dict[str, object]:
-        with self.lock, self.connect() as db:
+        with self.lock, closing(self.connect()) as db:
             rows = db.execute(
                 "SELECT call_no, outcome, lifecycle FROM calls ORDER BY call_no"
             ).fetchall()
@@ -84,7 +86,7 @@ class State:
         }
 
     def checkpoint(self) -> None:
-        with self.lock, self.connect() as db:
+        with self.lock, closing(self.connect()) as db:
             db.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
 
 
