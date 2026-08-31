@@ -1,0 +1,73 @@
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import subprocess
+import tempfile
+import unittest
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RUNNER = ROOT / "tools/v2_ai_recovery_contract.py"
+FAKE = ROOT / "tools/v2_ai_recovery_fake_provider.py"
+
+
+def load(path: Path, name: str):
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class AiRecoveryContractStaticTest(unittest.TestCase):
+    def test_raw_root_is_ignored_and_runner_uses_exact_commit_archive(self) -> None:
+        ignored = subprocess.run(
+            ["git", "check-ignore", ".evidence/raw/RCV2-AI-RECOVERY-001/probe"],
+            cwd=ROOT, stdout=subprocess.PIPE, text=True,
+        )
+        self.assertEqual(0, ignored.returncode)
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('["git", "archive", "--format=tar", commit]', source)
+        self.assertIn("INSUFFICIENT_PRE_EXPIRY_SAFETY_MARGIN", source)
+        self.assertIn('"provider_timeout_ms": 5000', source)
+        self.assertIn('"lease_ms": 15000', source)
+
+    def test_fake_persists_only_scenario_cursor_counts_and_lifecycle(self) -> None:
+        source = FAKE.read_text(encoding="utf-8")
+        self.assertIn("PRAGMA journal_mode=WAL", source)
+        self.assertIn("PRAGMA synchronous=FULL", source)
+        self.assertIn("PRAGMA wal_checkpoint(TRUNCATE)", source)
+        for forbidden in ("canonical_payload", "request_body", "prompt", "credential"):
+            self.assertNotIn(forbidden, source)
+
+    def test_fake_state_survives_a_new_state_instance(self) -> None:
+        fake = load(FAKE, "v2_ai_recovery_fake_provider_test")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "state.sqlite"
+            first = fake.State(path)
+            first.configure(["server_5xx", "success"])
+            call_no, outcome = first.start_call()
+            first.finish(call_no, "COMPLETED")
+            first.checkpoint()
+
+            second = fake.State(path)
+            next_call, next_outcome = second.start_call()
+
+            self.assertEqual((1, "server_5xx"), (call_no, outcome))
+            self.assertEqual((2, "success"), (next_call, next_outcome))
+            self.assertEqual(2, second.snapshot()["started"])
+
+    def test_profiles_keep_restart_and_short_timeout_contracts_separate(self) -> None:
+        base = ROOT / "Backend/src/test/resources/ai-recovery-contract"
+        for name in ("process-1-stall.properties", "process-2-success.properties"):
+            text = (base / name).read_text(encoding="utf-8")
+            self.assertIn("provider-timeout=5s", text)
+            self.assertIn("lease-duration=15s", text)
+        runner = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('"provider-timeout":"250ms"', runner)
+        self.assertIn('"claim_boundary": "AT_LEAST_ONCE_BOUNDED_NOT_EXACTLY_ONCE"', runner)
+
+
+if __name__ == "__main__":
+    unittest.main()
