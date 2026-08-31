@@ -1,3 +1,5 @@
+/.evidence/raw/RCV2-AI-RECOVERY-001/
+
 # docker / deploy
 /deploy/secrets
 /deploy/nginx/static/
