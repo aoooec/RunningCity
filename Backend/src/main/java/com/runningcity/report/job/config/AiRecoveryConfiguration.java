@@ -3,21 +3,37 @@ package com.runningcity.report.job.config;
 import com.runningcity.report.job.input.V1ReportCompatInputFactory;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.service.AiJobCreationService;
+import com.runningcity.report.job.service.AiJobAttemptService;
 import com.runningcity.report.job.service.AiJobQueryService;
+import com.runningcity.report.job.service.AiJobRecoveryScheduler;
+import com.runningcity.report.job.service.AiJobRetryPolicy;
+import com.runningcity.report.job.service.AiJobWorker;
+import com.runningcity.report.job.service.AiRecoveryRuntime;
+import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import com.runningcity.report.service.AiGenerationModeRouter;
 import com.runningcity.report.service.AiReportService;
 import com.runningcity.report.service.LegacyAiGenerationModeRouter;
 import com.runningcity.report.service.RecoveryAiGenerationModeRouter;
 import com.runningcity.run.port.RunCompletionJobPort;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.EnableScheduling;
+
+import java.time.Clock;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 @Configuration
 @EnableConfigurationProperties(AiRecoveryProperties.class)
+@EnableScheduling
 public class AiRecoveryConfiguration {
     @Bean
     @ConditionalOnProperty(
@@ -91,5 +107,87 @@ public class AiRecoveryConfiguration {
             AiJobQueryService queryService
     ) {
         return new RecoveryAiGenerationModeRouter(queryService);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(Clock.class)
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery", name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    Clock aiRecoveryClock() {
+        return Clock.systemUTC();
+    }
+
+    @Bean(name = "aiProviderCallExecutor", destroyMethod = "shutdownNow")
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery", name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    ExecutorService aiProviderCallExecutor() {
+        return new ThreadPoolExecutor(
+                1, 1, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(1), new ThreadPoolExecutor.AbortPolicy()
+        );
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery", name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    AiJobAttemptService aiJobAttemptService(JdbcClient jdbcClient) {
+        return new AiJobAttemptService(jdbcClient);
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery", name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    AiJobRetryPolicy aiJobRetryPolicy(AiRecoveryProperties properties) {
+        return new AiJobRetryPolicy(properties);
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery", name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    AiJobRecoveryScheduler aiJobRecoveryScheduler(JdbcClient jdbcClient) {
+        return new AiJobRecoveryScheduler(jdbcClient);
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery", name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    AiJobWorker aiJobWorker(
+            AiGenerationJobClaimRepository claimRepository,
+            AiJobAttemptService attemptService,
+            AiJobRetryPolicy retryPolicy,
+            AiModelPort modelPort,
+            AiRecoveryProperties properties,
+            Clock clock,
+            @Qualifier("aiProviderCallExecutor") ExecutorService callExecutor
+    ) {
+        return new AiJobWorker(
+                properties.getWorkerId(), claimRepository, attemptService,
+                retryPolicy, modelPort, properties, clock, callExecutor
+        );
+    }
+
+    @Bean
+    @ConditionalOnProperty(
+            prefix = "runningcity.ai.recovery", name = "mode",
+            havingValue = "RECOVERY_CONTRACT"
+    )
+    AiRecoveryRuntime aiRecoveryRuntime(
+            AiJobRecoveryScheduler scheduler,
+            AiJobWorker worker,
+            Clock clock
+    ) {
+        return new AiRecoveryRuntime(scheduler, worker, clock);
     }
 }

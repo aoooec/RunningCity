@@ -16,6 +16,7 @@ import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
@@ -85,9 +86,14 @@ public final class AiJobWorker {
                 claim.canonicalPayload(),
                 claim.attemptNo()
         );
-        Future<AiModelResult> future = callExecutor.submit(
-                () -> modelPort.generate(request, properties.getProviderTimeout())
-        );
+        Future<AiModelResult> future;
+        try {
+            future = callExecutor.submit(
+                    () -> modelPort.generate(request, properties.getProviderTimeout())
+            );
+        } catch (RejectedExecutionException rejected) {
+            throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
+        }
         try {
             return future.get(properties.getProviderTimeout().toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException timeout) {

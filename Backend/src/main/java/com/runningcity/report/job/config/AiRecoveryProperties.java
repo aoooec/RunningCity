@@ -12,7 +12,9 @@ public class AiRecoveryProperties {
     private Integer maxAttempts;
     private Duration providerTimeout;
     private Duration leaseDuration;
+    private Duration pollInterval;
     private List<Duration> backoff = new ArrayList<>();
+    private String workerId;
 
     public AiRecoveryMode getMode() {
         return mode;
@@ -46,11 +48,27 @@ public class AiRecoveryProperties {
         this.leaseDuration = leaseDuration;
     }
 
+    public Duration getPollInterval() {
+        return pollInterval;
+    }
+
+    public void setPollInterval(Duration pollInterval) {
+        this.pollInterval = pollInterval;
+    }
+
     public List<Duration> getBackoff() {
         return List.copyOf(backoff);
     }
 
     public void setBackoff(List<Duration> backoff) {
         this.backoff = new ArrayList<>(backoff);
+    }
+
+    public String getWorkerId() {
+        return workerId;
+    }
+
+    public void setWorkerId(String workerId) {
+        this.workerId = workerId;
     }
 }

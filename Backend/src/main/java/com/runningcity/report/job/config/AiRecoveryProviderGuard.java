@@ -27,6 +27,7 @@ public final class AiRecoveryProviderGuard implements SmartInitializingSingleton
         }
         requirePositive(properties.getProviderTimeout(), "provider-timeout");
         requirePositive(properties.getLeaseDuration(), "lease-duration");
+        requirePositive(properties.getPollInterval(), "poll-interval");
         Integer attempts = properties.getMaxAttempts();
         List<Duration> backoff = properties.getBackoff();
         if (attempts == null || attempts < 1 || attempts > 10
@@ -36,6 +37,9 @@ public final class AiRecoveryProviderGuard implements SmartInitializingSingleton
             );
         }
         backoff.forEach(value -> requirePositive(value, "backoff"));
+        if (properties.getWorkerId() == null || properties.getWorkerId().isBlank()) {
+            throw new IllegalStateException("RECOVERY_CONTRACT requires worker-id");
+        }
         if (!properties.getLeaseDuration().minus(properties.getProviderTimeout()).isPositive()) {
             throw new IllegalStateException("lease-duration must exceed provider-timeout");
         }
