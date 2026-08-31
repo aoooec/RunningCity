@@ -4,6 +4,7 @@ import importlib.util
 from pathlib import Path
 import subprocess
 import tempfile
+from unittest import mock
 import unittest
 
 
@@ -67,6 +68,23 @@ class AiRecoveryContractStaticTest(unittest.TestCase):
         runner = RUNNER.read_text(encoding="utf-8")
         self.assertIn('"provider-timeout":"250ms"', runner)
         self.assertIn('"claim_boundary": "AT_LEAST_ONCE_BOUNDED_NOT_EXACTLY_ONCE"', runner)
+
+    def test_postgres_readiness_retries_failure_then_accepts_exact_success(self) -> None:
+        runner = load(RUNNER, "v2_ai_recovery_contract_readiness_test")
+        failed = subprocess.CompletedProcess([], 1, stdout="")
+        ready = subprocess.CompletedProcess([], 0, stdout="1\n")
+        with mock.patch.object(runner.subprocess, "run", side_effect=[failed, ready]):
+            observed = runner.wait(
+                lambda: runner.postgres_ready("exact-container", "secret"),
+                lambda value: value, 1, "POSTGRES_STARTUP_TIMEOUT"
+            )
+        self.assertTrue(observed)
+
+    def test_readiness_timeout_stops_with_stable_reason(self) -> None:
+        runner = load(RUNNER, "v2_ai_recovery_contract_timeout_test")
+        with self.assertRaisesRegex(runner.Stop, "POSTGRES_STARTUP_TIMEOUT"):
+            runner.wait(lambda: False, lambda value: value, 0.01,
+                        "POSTGRES_STARTUP_TIMEOUT")
 
 
 if __name__ == "__main__":

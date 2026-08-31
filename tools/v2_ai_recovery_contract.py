@@ -106,6 +106,15 @@ def psql(container: str, password: str, sql: str) -> str:
                 "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", sql])
 
 
+def postgres_ready(container: str, password: str) -> bool:
+    probe = subprocess.run(
+        ["docker", "exec", "-e", f"PGPASSWORD={password}", container,
+         "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", "SELECT 1"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    return probe.returncode == 0 and probe.stdout.strip() == "1"
+
+
 def db_snapshot(container: str, password: str, session_id: int) -> dict[str, object]:
     sql = f"""
     SELECT jsonb_build_object(
@@ -232,7 +241,7 @@ def main() -> int:
                  "--network", network,
                  "-p", "127.0.0.1::6379", "-e", f"REDIS_PASSWORD={password}",
                  REDIS, "redis-server", "--requirepass", password])
-            wait(lambda: psql(database, password, "SELECT 1"), lambda x: x == "1", 30,
+            wait(lambda: postgres_ready(database, password), lambda ready: ready, 30,
                  "POSTGRES_STARTUP_TIMEOUT")
             run(["docker", "exec", "-e", f"PGPASSWORD={password}", database,
                  "psql", "-U", "postgres", "-d", "runningcity", "-v", "ON_ERROR_STOP=1",
