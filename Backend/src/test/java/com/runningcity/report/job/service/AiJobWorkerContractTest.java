@@ -107,9 +107,6 @@ class AiJobWorkerContractTest {
         ).orElseThrow();
         attempts.markProviderCallStarted(staleClaim, "dead-worker", clock.instant());
         clock.advance(Duration.ofSeconds(3));
-        assertEquals(1, recovery.recoverExpiredLeases(clock.instant()));
-        assertEquals("PENDING", jobString(jdbc, leaseJob, "state"));
-        assertEquals("LEASE_EXPIRED", attemptOutcome(jdbc, leaseJob, 1));
         AiJobRetryPolicy.Decision staleDecision = retry.classify(
                 com.runningcity.report.job.domain.AiJobErrorCode.PROVIDER_5XX,
                 1, 3, clock.instant()
@@ -120,6 +117,10 @@ class AiJobWorkerContractTest {
                         staleClaim, "dead-worker", staleDecision, clock.instant()
                 )
         );
+        assertEquals("PROCESSING", jobString(jdbc, leaseJob, "state"));
+        assertEquals("NOT_FINISHED", attemptOutcome(jdbc, leaseJob, 1));
+        assertEquals(1, recovery.recoverExpiredLeases(clock.instant()));
+        assertEquals("PENDING", jobString(jdbc, leaseJob, "state"));
         assertEquals("LEASE_EXPIRED", attemptOutcome(jdbc, leaseJob, 1));
     }
 
@@ -222,7 +223,7 @@ class AiJobWorkerContractTest {
 
     private String attemptOutcome(JdbcClient jdbc, long jobId, int attemptNo) {
         return jdbc.sql("""
-                SELECT outcome FROM ai_generation_attempt
+                SELECT COALESCE(outcome, 'NOT_FINISHED') FROM ai_generation_attempt
                 WHERE job_id=:id AND attempt_no=:attempt
                 """).param("id", jobId).param("attempt", attemptNo)
                 .query(String.class).single();

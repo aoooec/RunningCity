@@ -121,6 +121,7 @@ public final class AiJobAttemptService {
                       AND attempt.input_id = input.input_id
                       AND job.job_id = :jobId AND job.state = 'PROCESSING'
                       AND job.lease_owner = :workerId
+                      AND job.lease_expires_at > :now
                       AND job.input_id = :inputId AND job.attempt_count = :attemptNo
                       AND input.schema_version = :schemaVersion
                       AND input.canonical_sha256 = :sha
