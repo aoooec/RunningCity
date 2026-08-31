@@ -24,6 +24,7 @@ class AiReportGenerationControllerTest {
     @Test
     void successReturnsOkAndFinalOrIneligibleReturnsConflict() {
         assertStatus("SUCCEEDED", 200);
+        assertStatus("WAITING_FOR_INPUTS", 409);
         assertStatus("FAILED_FINAL", 409);
         assertStatus("NOT_ELIGIBLE", 409);
     }
@@ -44,9 +45,24 @@ class AiReportGenerationControllerTest {
         when(router.manual(7L, 11L)).thenReturn(new AiReportGenerationResponse(
                 "RECOVERY_CONTRACT", state, "NONE", null, null
         ));
+        var result = controller.regenerateAiReport(7L, 11L);
+        assertEquals(expected, result.getStatusCode().value());
+        assertEquals(expected, result.getBody().getStatus());
         assertEquals(
-                expected,
-                controller.regenerateAiReport(7L, 11L).getStatusCode().value()
+                switch (expected) {
+                    case 202 -> "REPORT_2020";
+                    case 409 -> "REPORT_4090";
+                    default -> "COMMON_2000";
+                },
+                result.getBody().getCode()
+        );
+        assertEquals(
+                switch (expected) {
+                    case 202 -> "AI 리포트 생성을 처리 중입니다.";
+                    case 409 -> "AI 리포트를 생성할 수 없습니다.";
+                    default -> "요청이 성공적으로 처리되었습니다.";
+                },
+                result.getBody().getMessage()
         );
     }
 }

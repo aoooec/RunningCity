@@ -4,6 +4,7 @@ import com.runningcity.global.response.ApiResponse;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.dto.ReportDetailResponse;
 import com.runningcity.report.dto.AiReportGenerationResponse;
+import com.runningcity.report.exception.ReportResponseCode;
 import com.runningcity.report.service.AiGenerationModeRouter;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
@@ -53,11 +54,16 @@ public class ReportController {
     ) {
         AiReportGenerationResponse response = generationRouter.manual(userId, sessionId);
         int status = "LEGACY".equals(response.mode()) ? 200 : switch (response.state()) {
-            case "WAITING_FOR_INPUTS", "PENDING", "PROCESSING", "FAILED_RETRYABLE" -> 202;
-            case "NOT_ELIGIBLE", "FAILED_FINAL" -> 409;
+            case "PENDING", "PROCESSING", "FAILED_RETRYABLE" -> 202;
+            case "WAITING_FOR_INPUTS", "NOT_ELIGIBLE", "FAILED_FINAL" -> 409;
             default -> 200;
         };
+        var responseCode = switch (status) {
+            case 202 -> ReportResponseCode.AI_GENERATION_ACCEPTED;
+            case 409 -> ReportResponseCode.AI_GENERATION_CONFLICT;
+            default -> CommonResponseCode.SUCCESS;
+        };
         return ResponseEntity.status(status)
-                .body(ApiResponse.success(CommonResponseCode.SUCCESS, response));
+                .body(ApiResponse.success(responseCode, response));
     }
 }
