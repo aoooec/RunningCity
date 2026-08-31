@@ -111,6 +111,8 @@ def main() -> int:
             "bash", "Backend/gradlew", "-p", "Backend", "test", "--rerun-tasks",
             "--tests",
             "com.runningcity.report.job.repository.AiGenerationJobClaimRepositoryTest",
+            "--tests",
+            "com.runningcity.report.job.service.AiJobCreationTransactionTest",
         ], env=test_env)
         if "BUILD SUCCESSFUL" not in output:
             raise ContractFailure("Gradle did not report success")

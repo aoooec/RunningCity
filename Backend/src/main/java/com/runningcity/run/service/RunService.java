@@ -8,6 +8,7 @@ import com.runningcity.run.dto.FinishRequest;
 import com.runningcity.run.dto.WatchUploadRequest;
 import com.runningcity.run.exception.RunResponseCode;
 import com.runningcity.run.repository.RunNativeRepository;
+import com.runningcity.run.port.RunCompletionJobPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,6 +25,7 @@ public class RunService {
 
     private final RunNativeRepository nativeRepository;
     private final ObjectMapper objectMapper;
+    private final RunCompletionJobPort completionJobPort;
 
     @Transactional
     public CreateSessionResponse createSession(long userId, CreateSessionRequest req) {
@@ -79,6 +81,8 @@ public class RunService {
                 if (!ok) throw new BaseException(RunResponseCode.ROUTE_BUILD_FAILED);
             }
         }
+
+        completionJobPort.onFinishedPhoneRun(sid);
     }
 
     /** 워치 사후 동기화 업로드 */

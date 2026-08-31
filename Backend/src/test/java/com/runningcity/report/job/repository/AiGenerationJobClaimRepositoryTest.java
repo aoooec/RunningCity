@@ -60,6 +60,12 @@ class AiGenerationJobClaimRepositoryTest {
                 System.getenv("AI_RECOVERY_DB_PASSWORD")
         );
         JdbcClient jdbc = JdbcClient.create(dataSource);
+        jdbc.sql("""
+                UPDATE ai_generation_job
+                SET state = 'FAILED_FINAL', last_error_code = 'INPUT_INVALID',
+                    completed_at = CURRENT_TIMESTAMP
+                WHERE state = 'PENDING'
+                """).update();
         long userOne = insertUser(jdbc, "one@example.invalid");
         long userTwo = insertUser(jdbc, "two@example.invalid");
         long sessionOne = insertSession(jdbc, userOne, "one");
