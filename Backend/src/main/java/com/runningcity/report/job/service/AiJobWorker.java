@@ -1,0 +1,118 @@
+package com.runningcity.report.job.service;
+
+import com.runningcity.report.job.config.AiRecoveryProperties;
+import com.runningcity.report.job.domain.AiJobErrorCode;
+import com.runningcity.report.job.domain.AiJobState;
+import com.runningcity.report.job.port.AiModelFailure;
+import com.runningcity.report.job.port.AiModelPort;
+import com.runningcity.report.job.port.AiModelRequest;
+import com.runningcity.report.job.port.AiModelResult;
+import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
+import com.runningcity.report.job.repository.AiGenerationJobClaimRepository.ClaimedJob;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+
+public final class AiJobWorker {
+    private final String workerId;
+    private final AiGenerationJobClaimRepository claimRepository;
+    private final AiJobAttemptService attemptService;
+    private final AiJobRetryPolicy retryPolicy;
+    private final AiModelPort modelPort;
+    private final AiRecoveryProperties properties;
+    private final Clock clock;
+    private final ExecutorService callExecutor;
+
+    public AiJobWorker(
+            String workerId,
+            AiGenerationJobClaimRepository claimRepository,
+            AiJobAttemptService attemptService,
+            AiJobRetryPolicy retryPolicy,
+            AiModelPort modelPort,
+            AiRecoveryProperties properties,
+            Clock clock,
+            ExecutorService callExecutor
+    ) {
+        this.workerId = workerId;
+        this.claimRepository = claimRepository;
+        this.attemptService = attemptService;
+        this.retryPolicy = retryPolicy;
+        this.modelPort = modelPort;
+        this.properties = properties;
+        this.clock = clock;
+        this.callExecutor = callExecutor;
+    }
+
+    public RunOutcome runOne() {
+        Instant claimedAt = clock.instant();
+        Optional<ClaimedJob> maybeClaim = claimRepository.claimNext(
+                workerId,
+                claimedAt,
+                claimedAt.plus(properties.getLeaseDuration())
+        );
+        if (maybeClaim.isEmpty()) {
+            return RunOutcome.NO_JOB;
+        }
+        ClaimedJob claim = maybeClaim.get();
+        attemptService.markProviderCallStarted(claim, workerId, clock.instant());
+        try {
+            AiModelResult result = call(claim);
+            if (result.content() == null || result.content().isBlank()) {
+                return finishFailure(claim, AiJobErrorCode.BLANK_RESPONSE);
+            }
+            return RunOutcome.MODEL_RESULT_READY;
+        } catch (AiModelFailure failure) {
+            return finishFailure(claim, failure.errorCode());
+        }
+    }
+
+    private AiModelResult call(ClaimedJob claim) {
+        AiModelRequest request = new AiModelRequest(
+                "V1_REPORT_COMPAT",
+                claim.schemaVersion(),
+                claim.canonicalSha256(),
+                claim.canonicalPayload(),
+                claim.attemptNo()
+        );
+        Future<AiModelResult> future = callExecutor.submit(
+                () -> modelPort.generate(request, properties.getProviderTimeout())
+        );
+        try {
+            return future.get(properties.getProviderTimeout().toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException timeout) {
+            future.cancel(true);
+            throw new AiModelFailure(AiModelFailure.Kind.TIMEOUT);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
+        } catch (ExecutionException execution) {
+            if (execution.getCause() instanceof AiModelFailure failure) {
+                throw failure;
+            }
+            throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
+        }
+    }
+
+    private RunOutcome finishFailure(ClaimedJob claim, AiJobErrorCode error) {
+        AiJobRetryPolicy.Decision decision = retryPolicy.classify(
+                error, claim.attemptNo(), claim.maxAttempts(), clock.instant()
+        );
+        attemptService.completeFailure(claim, workerId, decision, clock.instant());
+        return decision.state() == AiJobState.FAILED_RETRYABLE
+                ? RunOutcome.FAILED_RETRYABLE
+                : RunOutcome.FAILED_FINAL;
+    }
+
+    public enum RunOutcome {
+        NO_JOB,
+        FAILED_RETRYABLE,
+        FAILED_FINAL,
+        MODEL_RESULT_READY
+    }
+}
