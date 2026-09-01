@@ -53,8 +53,9 @@ public class RunService {
 
         String rewardsJson = (req.getRewards() == null) ? null : toJsonString(req.getRewards());
 
-        nativeRepository.finishUpdateSessionAndMaybeApplyRewards(
+        int finishOutcome = nativeRepository.finishUpdateSessionAndMaybeApplyRewards(
                 sid,
+                userId,
                 st,
                 et,
                 req.getSummary().getTotalSteps(),
@@ -70,6 +71,9 @@ public class RunService {
                 rewardsJson,
                 req.getClientSecretKey()
         );
+        if (finishOutcome < 0) {
+            throw new BaseException(RunResponseCode.SESSION_NOT_FOUND);
+        }
 
         // ✅ GPS가 1개 이상 있을 때만 포인트/라인 처리
         if (gps != null && !gps.isEmpty()) {

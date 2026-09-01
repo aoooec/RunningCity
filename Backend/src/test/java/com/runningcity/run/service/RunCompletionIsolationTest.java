@@ -30,7 +30,7 @@ class RunCompletionIsolationTest {
 
         var order = inOrder(repository, port);
         order.verify(repository).finishUpdateSessionAndMaybeApplyRewards(
-                eq(11L), any(), any(), isNull(), isNull(), isNull(), isNull(),
+                eq(11L), eq(7L), any(), any(), isNull(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), isNull(), isNull(), eq("[]"), eq("[]"),
                 isNull(), isNull()
         );
@@ -44,7 +44,7 @@ class RunCompletionIsolationTest {
         RunService service = new RunService(repository, new ObjectMapper(), port);
         org.mockito.Mockito.doThrow(new IllegalStateException("db"))
                 .when(repository).finishUpdateSessionAndMaybeApplyRewards(
-                        anyLong(), any(), any(), isNull(), isNull(), isNull(),
+                        anyLong(), anyLong(), any(), any(), isNull(), isNull(), isNull(),
                         isNull(), isNull(), isNull(), isNull(), isNull(), eq("[]"),
                         eq("[]"), isNull(), isNull()
                 );
@@ -53,6 +53,31 @@ class RunCompletionIsolationTest {
                 IllegalStateException.class,
                 () -> service.finishSession(7L, 11L, request())
         );
+        verify(port, never()).onFinishedPhoneRun(anyLong());
+    }
+
+    @Test
+    void ownerMismatchStopsBeforePointsAndCompletionPort() {
+        RunNativeRepository repository = mock(RunNativeRepository.class);
+        RunCompletionJobPort port = mock(RunCompletionJobPort.class);
+        RunService service = new RunService(repository, new ObjectMapper(), port);
+        when(repository.finishUpdateSessionAndMaybeApplyRewards(
+                anyLong(), anyLong(), any(), any(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), eq("[]"), eq("[]"),
+                isNull(), isNull()
+        )).thenReturn(-1);
+
+        com.runningcity.global.exception.BaseException failure =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        com.runningcity.global.exception.BaseException.class,
+                        () -> service.finishSession(8L, 11L, request())
+                );
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                com.runningcity.run.exception.RunResponseCode.SESSION_NOT_FOUND,
+                failure.getResponseCode()
+        );
+        verify(repository, never()).batchInsertPoints(anyLong(), any());
         verify(port, never()).onFinishedPhoneRun(anyLong());
     }
 

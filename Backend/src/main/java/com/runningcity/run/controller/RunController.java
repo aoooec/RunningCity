@@ -1,5 +1,7 @@
 package com.runningcity.run.controller;
 
+import com.runningcity.auth.security.CurrentUser;
+import com.runningcity.global.exception.BaseException;
 import com.runningcity.global.response.ApiResponse;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.service.AiGenerationModeRouter;
@@ -17,6 +19,7 @@ import org.springframework.web.bind.annotation.*;
 public class RunController {
     private final RunService runService;
     private final AiGenerationModeRouter generationRouter;
+    private final CurrentUser currentUser;
     // private static final long userId = 1L; // 로그인 없으니 임시 1 고정
 
     // RunController에 추가
@@ -26,7 +29,8 @@ public class RunController {
             @RequestParam Long userId
             // @AuthenticationPrincipal UserDetails userDetails
     ) {
-        CreateSessionResponse resp = runService.createSession(userId, req);
+        long authenticatedUserId = requireMatchingUser(userId);
+        CreateSessionResponse resp = runService.createSession(authenticatedUserId, req);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(ApiResponse.success(CommonResponseCode.SUCCESS, resp));
     }
@@ -38,8 +42,9 @@ public class RunController {
             @Valid @RequestBody FinishRequest req,
             @RequestParam Long userId
     ) {
-        runService.finishSession(userId, sessionId, req);
-        generationRouter.afterPhoneCompletion(userId, sessionId, req);
+        long authenticatedUserId = requireMatchingUser(userId);
+        runService.finishSession(authenticatedUserId, sessionId, req);
+        generationRouter.afterPhoneCompletion(authenticatedUserId, sessionId, req);
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS));
     }
 
@@ -54,5 +59,12 @@ public class RunController {
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS));
     }
 
+    private long requireMatchingUser(Long requestedUserId) {
+        long authenticatedUserId = currentUser.requireUserId();
+        if (requestedUserId == null || requestedUserId.longValue() != authenticatedUserId) {
+            throw new BaseException(CommonResponseCode.FORBIDDEN);
+        }
+        return authenticatedUserId;
+    }
 
 }

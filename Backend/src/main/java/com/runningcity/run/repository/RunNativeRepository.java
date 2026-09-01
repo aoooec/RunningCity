@@ -224,6 +224,7 @@ public class RunNativeRepository {
     /** Finish: 요약/JSON/종료시간 업데이트 + rewards 최초 1회 저장 + users 누적 1회 가산 */
     public int finishUpdateSessionAndMaybeApplyRewards(
             long sid,
+            long uid,
             Instant startTime,
             Instant endTime,
             Integer totalSteps, Double totalDistance, Integer totalCalories,
@@ -240,6 +241,7 @@ public class RunNativeRepository {
 
         var p = new MapSqlParameterSource()
                 .addValue("sid", sid)
+                .addValue("uid", uid)
                 .addValue("st", st)
                 .addValue("et", et)
                 .addValue("steps", totalSteps)
@@ -261,7 +263,7 @@ public class RunNativeRepository {
         WITH sel AS (
           SELECT user_id, start_time AS st0, rewards_meta
           FROM run_session
-          WHERE session_id = :sid
+          WHERE session_id = :sid AND user_id = :uid
           FOR UPDATE
         ),
         upd AS (
@@ -333,11 +335,15 @@ public class RunNativeRepository {
             AND u.user_id = upd.user_id
           RETURNING 1
         )
-        SELECT COALESCE((SELECT 1 FROM apply LIMIT 1), 0) AS applied
+        SELECT CASE
+          WHEN EXISTS (SELECT 1 FROM upd)
+            THEN COALESCE((SELECT 1 FROM apply LIMIT 1), 0)
+          ELSE -1
+        END AS outcome
     """;
 
-        Integer applied = jdbc.queryForObject(sql, p, Integer.class);
-        return applied == null ? 0 : applied; // 1이면 이번에 최초 가산됨
+        Integer outcome = jdbc.queryForObject(sql, p, Integer.class);
+        return outcome == null ? -1 : outcome; // -1: owner/session 없음, 0: 종료, 1: 보상 최초 가산
     }
 
 }
