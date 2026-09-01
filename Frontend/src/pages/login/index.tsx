@@ -7,7 +7,7 @@ import { useAuthStore } from "@/features/auth/model/useAuthStore";
 
 const LoginPage = () => {
   const navigate = useNavigate();
-  const setUser = useAuthStore((s) => s.setUser);
+  const setSession = useAuthStore((s) => s.setSession);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,7 +28,7 @@ const LoginPage = () => {
         totalExp: d.totalexp,
       };
       // store in zustand
-      setUser(userInfo);
+      setSession(userInfo, d.accessToken, d.accessTokenExpiresAt);
 
       const nextPath = userInfo.nickname ? "/" : "/nickname";
       navigate(nextPath, { replace: true });
@@ -41,9 +41,9 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen w-full bg-section-bg flex items-center justify-center px-6">
+    <div className="bg-section-bg flex min-h-screen w-full items-center justify-center px-6">
       <div className="w-full max-w-xs">
-        <h1 className="text-game-title text-custom-white text-center mb-10">RunningCity - Login</h1>
+        <h1 className="text-game-title text-custom-white mb-10 text-center">RunningCity - Login</h1>
 
         <form onSubmit={onSubmit} className="space-y-6">
           <label className="block">
@@ -52,7 +52,7 @@ const LoginPage = () => {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="이메일을 입력하세요"
-              className="w-full bg-transparent text-custom-white placeholder:text-custom-gray outline-none border-b border-custom-gray/60 py-3"
+              className="text-custom-white placeholder:text-custom-gray border-custom-gray/60 w-full border-b bg-transparent py-3 outline-none"
               autoComplete="email"
               required
             />
@@ -63,7 +63,7 @@ const LoginPage = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="비밀번호를 입력하세요"
-              className="w-full bg-transparent text-custom-white placeholder:text-custom-gray outline-none border-b border-custom-gray/60 py-3"
+              className="text-custom-white placeholder:text-custom-gray border-custom-gray/60 w-full border-b bg-transparent py-3 outline-none"
               autoComplete="current-password"
               required
             />

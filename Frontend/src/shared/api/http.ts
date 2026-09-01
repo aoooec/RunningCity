@@ -1,11 +1,22 @@
 // src/shared/api/http.ts
 
+import { getValidAccessToken, useAuthStore } from "@/features/auth/model/useAuthStore";
+
 const API_ORIGIN = import.meta.env.VITE_API_ORIGIN ?? "";
+
+function authHeaders(path: string): Record<string, string> {
+  if (/^https?:\/\//i.test(path) || path.startsWith("/auth/")) return {};
+  const accessToken = getValidAccessToken();
+  return accessToken ? { Authorization: `Bearer ${accessToken}` } : {};
+}
+
+function clearUnauthorizedSession(status: number) {
+  if (status === 401) useAuthStore.getState().clear();
+}
 
 function toURL(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
 
-  
   /* ✅ ADDED: 개발(프록시) 모드일 때는 프론트 경로 앞에 자동으로 "/api"를 붙여서
      Vite proxy(/api -> /api/v1)를 타게 함. 운영에서는 API_ORIGIN이 /api/v1까지 포함되어
      있으므로 기존 로직을 그대로 사용. */
@@ -36,10 +47,13 @@ function hasBody(res: Response) {
 // GET: 항상 JSON 기대
 export async function apiGet<T>(path: string): Promise<T> {
   const url = toURL(path);
-  // const res = await fetch(url, { credentials: "omit" });
-  const res = await fetch(url, { credentials: "include" }); // fetch 기본 옵션 중 credentials="include"로 바꾸면, 쿠키 기반 인증도 대응 가능
+  const res = await fetch(url, {
+    credentials: "include",
+    headers: authHeaders(path),
+  });
 
   if (!res.ok) {
+    clearUnauthorizedSession(res.status);
     // 에러 응답 본문 파싱
     let errorData;
     if (hasBody(res) && isJson(res)) {
@@ -67,11 +81,11 @@ export type WriteMethod = "POST" | "PATCH" | "DELETE";
 export async function apiPost<T = void, B = unknown>(
   path: string,
   body?: B,
-  method: WriteMethod = "POST"
+  method: WriteMethod = "POST",
 ): Promise<T> {
   const url = toURL(path);
 
-  const headers: HeadersInit = {};
+  const headers: HeadersInit = authHeaders(path);
   const init: RequestInit = {
     method,
     credentials: "omit",
@@ -86,6 +100,7 @@ export async function apiPost<T = void, B = unknown>(
   const res = await fetch(url, init);
 
   if (!res.ok) {
+    clearUnauthorizedSession(res.status);
     // 에러 응답 본문 파싱
     let errorData;
     if (hasBody(res) && isJson(res)) {

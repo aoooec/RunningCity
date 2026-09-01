@@ -10,6 +10,9 @@ export type LoginResponse = {
   userNickname: string | null;
   userCode: string;
   totalexp: number;
+  accessToken: string;
+  tokenType: "Bearer";
+  accessTokenExpiresAt: string;
 };
 
 export type SignupBody = {
@@ -21,4 +24,3 @@ export type SignupBody = {
 export type CheckEmailResponse = {
   exists: boolean;
 };
-
