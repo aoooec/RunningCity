@@ -57,3 +57,10 @@
       org.springframework.web: DEBUG
       org.springframework.data.redis: DEBUG  # ✅ Redis 로그
       com.runningcity: DEBUG  # ✅ 내 코드 로그
+
+  runningcity:
+    auth:
+      jwt:
+        issuer: ${JWT_ISSUER}
+        secret-base64: ${JWT_SECRET_BASE64}
+        access-token-ttl: ${JWT_ACCESS_TOKEN_TTL}

@@ -6,6 +6,7 @@ import com.runningcity.auth.dto.LoginSuccessData;
 import com.runningcity.auth.dto.SignupRequest;
 import com.runningcity.auth.exception.AuthResponseCode;
 import com.runningcity.auth.repository.UserAuthRepository;
+import com.runningcity.auth.security.AccessTokenService;
 import com.runningcity.global.exception.BaseException;
 import com.runningcity.showroom.exception.ShowRoomResponseCode;
 import com.runningcity.showroom.service.ShowRoomService;
@@ -24,6 +25,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final UserCodeGenerator userCodeGenerator;
     private final ShowRoomService showRoomService;
+    private final AccessTokenService accessTokenService;
 
     @Transactional(readOnly = true)
     public CheckEmailResponse checkEmail(String email) {
@@ -101,11 +103,17 @@ public class AuthService {
             throw new BaseException(AuthResponseCode.INACTIVE_USER);
         }
 
+        AccessTokenService.IssuedAccessToken accessToken =
+                accessTokenService.issue(user.getUserId());
+
         return LoginSuccessData.builder()
                 .userId(user.getUserId())
                 .userNickname(user.getNickname())
                 .userCode(user.getUserCode())
                 .totalexp(user.getTotalExp())
+                .accessToken(accessToken.value())
+                .tokenType("Bearer")
+                .accessTokenExpiresAt(accessToken.expiresAt())
                 .build();
     }
 }
