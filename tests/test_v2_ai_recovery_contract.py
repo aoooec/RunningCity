@@ -102,6 +102,18 @@ class AiRecoveryContractStaticTest(unittest.TestCase):
         )
         self.assertEqual(["-p", "Backend"], command[2:4])
 
+    def test_finish_key_is_stable_per_session_and_unique_across_sessions(self) -> None:
+        runner = load(RUNNER, "v2_ai_recovery_contract_finish_key_test")
+
+        first = runner.finish_payload(41)
+        retry = runner.finish_payload(41)
+        second = runner.finish_payload(42)
+
+        self.assertEqual(first, retry)
+        self.assertEqual("synthetic-contract-key-41", first["clientSecretKey"])
+        self.assertEqual("synthetic-contract-key-42", second["clientSecretKey"])
+        self.assertNotEqual(first["clientSecretKey"], second["clientSecretKey"])
+
     def test_readiness_timeout_stops_with_stable_reason(self) -> None:
         runner = load(RUNNER, "v2_ai_recovery_contract_timeout_test")
         with self.assertRaisesRegex(runner.Stop, "POSTGRES_STARTUP_TIMEOUT"):

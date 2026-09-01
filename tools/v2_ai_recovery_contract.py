@@ -152,8 +152,8 @@ def seed_user(container: str, password: str, nonce: str) -> int:
 
 CREATE = {"baseId": None, "deviceType": "PHONE", "type": "NORMAL"}
 FINISH = {
-    "clientSecretKey": "synthetic-contract-key", "startTime": 946771200000,
-    "endTime": 946773000000, "cadenceRecords": [], "heartRateRecords": [],
+    "startTime": 946771200000, "endTime": 946773000000,
+    "cadenceRecords": [], "heartRateRecords": [],
     "rewards": None,
     "gpsPoints": [
         {"seq": 1, "latitude": 37.0, "longitude": 127.0, "altitude": 0,
@@ -167,6 +167,10 @@ FINISH = {
 }
 
 
+def finish_payload(session_id: int) -> dict[str, object]:
+    return {**FINISH, "clientSecretKey": f"synthetic-contract-key-{session_id}"}
+
+
 def finish_run(port: int, user_id: int) -> tuple[int, object]:
     status, created = request(f"http://127.0.0.1:{port}/api/v1/sessions?userId={user_id}",
                               "POST", CREATE)
@@ -175,7 +179,7 @@ def finish_run(port: int, user_id: int) -> tuple[int, object]:
     session_id = int(created["data"]["sessionId"])
     status, finished = request(
         f"http://127.0.0.1:{port}/api/v1/sessions/{session_id}/finish?userId={user_id}",
-        "POST", FINISH,
+        "POST", finish_payload(session_id),
     )
     if status != 200:
         raise Stop(f"FINISH_FAILED:{status}")
