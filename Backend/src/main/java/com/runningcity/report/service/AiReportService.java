@@ -46,7 +46,7 @@ public class AiReportService {
      * 세션 종료 시 비동기 생성용 래퍼
      * 컨트롤러에서는 이 메서드만 호출
      */
-    @Async
+    @Async("applicationTaskExecutor")
     public void generateAndSaveAsync(long userId, long sessionId, RunSessionPayload req) {
         try {
             generateAndSave(userId, sessionId, req);
