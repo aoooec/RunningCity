@@ -78,9 +78,12 @@ export async function getEntryResult(sessionId: number): Promise<RunningSession>
 
 // 잠입 결과 완료 전송
 export async function completeEntrySession(runningSession: RunningSession): Promise<boolean> {
-  const res = await apiPost<ApiResponse<boolean>>(
+  const payload = { ...runningSession };
+  delete payload.rewards;
+
+  const res = await apiPost<ApiResponse<boolean>, Omit<RunningSession, "rewards">>(
     `/sessions/${runningSession.sessionId}/finish?userId=${runningSession.userId}`,
-    runningSession,
+    payload,
   );
   if (res.status !== 200 || res.code !== "COMMON_2000") {
     throw new Error(res.message || "잠입 세션 생성 실패");
