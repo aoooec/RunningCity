@@ -41,6 +41,10 @@ public class RunService {
     /** 세션 종료 (모바일 Finish) — 서비스는 Instant만 사용 */
     @Transactional
     public void finishSession(long userId, long sid, FinishRequest req) {
+        if (req.getRewards() != null) {
+            throw new BaseException(RunResponseCode.CLIENT_REWARDS_NOT_ALLOWED);
+        }
+
         Instant st = toInstantStrictMillis(req.getStartTime());
         Instant et = toInstantStrictMillis(req.getEndTime());
         if (!st.isBefore(et)) {
@@ -51,9 +55,7 @@ public class RunService {
         List<? extends com.runningcity.run.dto.common.GpsPointLike> gps = req.getGpsPoints();
         validateGps(gps);
 
-        String rewardsJson = (req.getRewards() == null) ? null : toJsonString(req.getRewards());
-
-        int finishOutcome = nativeRepository.finishUpdateSessionAndMaybeApplyRewards(
+        int finishOutcome = nativeRepository.finishUpdateSession(
                 sid,
                 userId,
                 st,
@@ -68,7 +70,6 @@ public class RunService {
                 req.getSummary().getElevation(),
                 toJsonString(req.getCadenceRecords()),
                 toJsonString(req.getHeartRateRecords()),
-                rewardsJson,
                 req.getClientSecretKey()
         );
         if (finishOutcome < 0) {

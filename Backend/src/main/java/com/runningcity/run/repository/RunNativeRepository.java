@@ -217,12 +217,8 @@ public class RunNativeRepository {
 
 
 
-    /** Finish: 요약/JSON/종료시간 업데이트 + rewards 최초 1회 저장 + users 누적 1회 가산
-     *  - 서비스는 Instant만 사용 → 여기서만 OffsetDateTime(UTC)로 변환
-     */
-    // RunNativeRepository.java
-    /** Finish: 요약/JSON/종료시간 업데이트 + rewards 최초 1회 저장 + users 누적 1회 가산 */
-    public int finishUpdateSessionAndMaybeApplyRewards(
+    /** Finish: owner session의 요약/JSON/종료시간만 업데이트한다. */
+    public int finishUpdateSession(
             long sid,
             long uid,
             Instant startTime,
@@ -230,14 +226,11 @@ public class RunNativeRepository {
             Integer totalSteps, Double totalDistance, Integer totalCalories,
             Integer avgHeartRate, Integer duration, Integer avgCadence, Integer avgPace, Double elevation,
             String cadenceJson, String hrJson,
-            String rewardsJson,
             String clientKey
     ) {
         // null-safe timestamptz 변환
         OffsetDateTime st = (startTime == null) ? null : OffsetDateTime.ofInstant(startTime, ZoneOffset.UTC);
         OffsetDateTime et = (endTime   == null) ? null : OffsetDateTime.ofInstant(endTime,   ZoneOffset.UTC);
-
-        boolean hasRewards = (rewardsJson != null);
 
         var p = new MapSqlParameterSource()
                 .addValue("sid", sid)
@@ -255,13 +248,11 @@ public class RunNativeRepository {
                 // JSON 파라미터는 Types.OTHER로 명시 (null 허용)
                 .addValue("cadJson",     cadenceJson, java.sql.Types.OTHER)
                 .addValue("hrJson",      hrJson,      java.sql.Types.OTHER)
-                .addValue("rewardsJson", rewardsJson, java.sql.Types.OTHER)
-                .addValue("hasRewards",  hasRewards)
                 .addValue("clientKey",   clientKey);
 
         String sql = """
         WITH sel AS (
-          SELECT user_id, start_time AS st0, rewards_meta
+          SELECT 1 AS owner_match
           FROM run_session
           WHERE session_id = :sid AND user_id = :uid
           FOR UPDATE
@@ -300,50 +291,19 @@ public class RunNativeRepository {
                                    WHEN :clientKey IS NOT NULL AND rs.client_secret_key IS NULL
                                      THEN :clientKey
                                    ELSE rs.client_secret_key
-                                 END,
-            -- 보상은 최초 1회만 기록 (NULL 비교 대신 hasRewards 사용)
-            rewards_meta       = CASE
-                                   WHEN :hasRewards = FALSE THEN rs.rewards_meta
-                                   WHEN (SELECT rewards_meta FROM sel) IS NULL AND :hasRewards = TRUE
-                                     THEN :rewardsJson::jsonb
-                                   ELSE rs.rewards_meta
                                  END
           FROM sel
-          WHERE rs.session_id = :sid
-          RETURNING
-            (SELECT user_id FROM sel) AS user_id,
-            -- 최초 적용 여부: 기존 rewards_meta가 NULL이고 이번 요청에 보상이 있을 때
-            ((SELECT rewards_meta FROM sel) IS NULL AND :hasRewards = TRUE) AS will_apply,
-            -- 최종 반영될 rewards
-            COALESCE(
-              CASE
-                WHEN (SELECT rewards_meta FROM sel) IS NULL AND :hasRewards = TRUE
-                  THEN :rewardsJson::jsonb
-                ELSE (SELECT rewards_meta FROM sel)
-              END,
-              rs.rewards_meta
-            ) AS final_rewards
-        ),
-        apply AS (
-          UPDATE users u
-          SET total_exp    = u.total_exp
-                              + COALESCE((upd.final_rewards->>'exp')::bigint, 0),
-              total_credit = u.total_credit
-                              + COALESCE((upd.final_rewards->>'credit')::bigint, 0)
-          FROM upd
-          WHERE upd.will_apply = true
-            AND u.user_id = upd.user_id
+          WHERE rs.session_id = :sid AND rs.user_id = :uid
           RETURNING 1
         )
         SELECT CASE
-          WHEN EXISTS (SELECT 1 FROM upd)
-            THEN COALESCE((SELECT 1 FROM apply LIMIT 1), 0)
+          WHEN EXISTS (SELECT 1 FROM upd) THEN 0
           ELSE -1
         END AS outcome
     """;
 
         Integer outcome = jdbc.queryForObject(sql, p, Integer.class);
-        return outcome == null ? -1 : outcome; // -1: owner/session 없음, 0: 종료, 1: 보상 최초 가산
+        return outcome == null ? -1 : outcome; // -1: owner/session 없음, 0: 종료
     }
 
 }

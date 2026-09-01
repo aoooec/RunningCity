@@ -6,6 +6,7 @@ import com.runningcity.global.response.ApiResponse;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.service.AiGenerationModeRouter;
 import com.runningcity.run.dto.*;
+import com.runningcity.run.exception.RunResponseCode;
 import com.runningcity.run.service.RunService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -43,6 +44,9 @@ public class RunController {
             @RequestParam Long userId
     ) {
         long authenticatedUserId = requireMatchingUser(userId);
+        if (req.getRewards() != null) {
+            throw new BaseException(RunResponseCode.CLIENT_REWARDS_NOT_ALLOWED);
+        }
         runService.finishSession(authenticatedUserId, sessionId, req);
         generationRouter.afterPhoneCompletion(authenticatedUserId, sessionId, req);
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS));
