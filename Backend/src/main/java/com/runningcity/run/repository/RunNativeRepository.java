@@ -248,7 +248,7 @@ public class RunNativeRepository {
                 // JSON 파라미터는 Types.OTHER로 명시 (null 허용)
                 .addValue("cadJson",     cadenceJson, java.sql.Types.OTHER)
                 .addValue("hrJson",      hrJson,      java.sql.Types.OTHER)
-                .addValue("clientKey",   clientKey);
+                .addValue("clientKey",   clientKey, java.sql.Types.VARCHAR);
 
         String sql = """
         WITH sel AS (
