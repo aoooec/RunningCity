@@ -1,5 +1,6 @@
 package com.runningcity.report.job.config;
 
+import com.runningcity.report.job.service.AiJobAttemptService;
 import com.runningcity.report.job.service.AiJobCreationService;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.service.AiJobQueryService;
@@ -13,8 +14,13 @@ import com.runningcity.report.service.LegacyAiGenerationModeRouter;
 import com.runningcity.report.service.RecoveryAiGenerationModeRouter;
 import com.runningcity.run.port.RunCompletionJobPort;
 import org.junit.jupiter.api.Test;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
@@ -71,6 +77,19 @@ class AiRecoveryConfigurationTest {
     }
 
     @Test
+    void transactionalAttemptServiceStartsAsCglibProxy() {
+        new ApplicationContextRunner()
+                .withUserConfiguration(TransactionalAttemptServiceConfiguration.class)
+                .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(AopUtils.isCglibProxy(
+                            context.getBean(AiJobAttemptService.class)
+                    )).isTrue();
+                });
+    }
+
+    @Test
     void recoveryModeWithoutExplicitAttemptBudgetFailsClosed() {
         runner.withPropertyValues("runningcity.ai.recovery.mode=RECOVERY_CONTRACT")
                 .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
@@ -98,5 +117,19 @@ class AiRecoveryConfigurationTest {
                 .withBean("firstPort", AiModelPort.class, () -> mock(AiModelPort.class))
                 .withBean("secondPort", AiModelPort.class, () -> mock(AiModelPort.class))
                 .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    static class TransactionalAttemptServiceConfiguration {
+        @Bean
+        PlatformTransactionManager transactionManager() {
+            return mock(PlatformTransactionManager.class);
+        }
+
+        @Bean
+        AiJobAttemptService aiJobAttemptService(JdbcClient jdbcClient) {
+            return new AiJobAttemptService(jdbcClient);
+        }
     }
 }

@@ -12,7 +12,7 @@ import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
-public final class AiJobAttemptService {
+public class AiJobAttemptService {
     private final JdbcClient jdbcClient;
 
     public AiJobAttemptService(JdbcClient jdbcClient) {
