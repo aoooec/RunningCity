@@ -59,6 +59,29 @@ class RunControllerOwnerTest {
     }
 
     @Test
+    void clientRewardsStopBeforeServiceAndRouter() {
+        RunService service = mock(RunService.class);
+        AiGenerationModeRouter router = mock(AiGenerationModeRouter.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        when(currentUser.requireUserId()).thenReturn(7L);
+        RunController controller = new RunController(service, router, currentUser);
+        FinishRequest request = new FinishRequest();
+        request.setRewards(new FinishRequest.Rewards());
+
+        BaseException failure = assertThrows(
+                BaseException.class,
+                () -> controller.finish(11L, request, 7L)
+        );
+
+        assertEquals(
+                com.runningcity.run.exception.RunResponseCode.CLIENT_REWARDS_NOT_ALLOWED,
+                failure.getResponseCode()
+        );
+        verify(service, never()).finishSession(anyLong(), anyLong(), any());
+        verify(router, never()).afterPhoneCompletion(anyLong(), anyLong(), any());
+    }
+
+    @Test
     void authenticatedSubjectIsTheOnlyUserPassedToCreateFlow() {
         RunService service = mock(RunService.class);
         AiGenerationModeRouter router = mock(AiGenerationModeRouter.class);

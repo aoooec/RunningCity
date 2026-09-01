@@ -117,6 +117,8 @@ def main() -> int:
             "com.runningcity.report.job.service.AiJobWorkerContractTest",
             "--tests",
             "com.runningcity.report.job.service.AiJobQueryServiceTest",
+            "--tests",
+            "com.runningcity.run.service.RunRewardFailClosedDatabaseTest",
         ], env=test_env)
         if "BUILD SUCCESSFUL" not in output:
             raise ContractFailure("Gradle did not report success")

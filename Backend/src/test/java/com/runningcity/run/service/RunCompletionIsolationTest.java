@@ -29,10 +29,10 @@ class RunCompletionIsolationTest {
         service.finishSession(7L, 11L, request);
 
         var order = inOrder(repository, port);
-        order.verify(repository).finishUpdateSessionAndMaybeApplyRewards(
+        order.verify(repository).finishUpdateSession(
                 eq(11L), eq(7L), any(), any(), isNull(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), isNull(), isNull(), eq("[]"), eq("[]"),
-                isNull(), isNull()
+                isNull()
         );
         order.verify(port).onFinishedPhoneRun(11L);
     }
@@ -43,10 +43,10 @@ class RunCompletionIsolationTest {
         RunCompletionJobPort port = mock(RunCompletionJobPort.class);
         RunService service = new RunService(repository, new ObjectMapper(), port);
         org.mockito.Mockito.doThrow(new IllegalStateException("db"))
-                .when(repository).finishUpdateSessionAndMaybeApplyRewards(
+                .when(repository).finishUpdateSession(
                         anyLong(), anyLong(), any(), any(), isNull(), isNull(), isNull(),
                         isNull(), isNull(), isNull(), isNull(), isNull(), eq("[]"),
-                        eq("[]"), isNull(), isNull()
+                        eq("[]"), isNull()
                 );
 
         org.junit.jupiter.api.Assertions.assertThrows(
@@ -61,10 +61,10 @@ class RunCompletionIsolationTest {
         RunNativeRepository repository = mock(RunNativeRepository.class);
         RunCompletionJobPort port = mock(RunCompletionJobPort.class);
         RunService service = new RunService(repository, new ObjectMapper(), port);
-        when(repository.finishUpdateSessionAndMaybeApplyRewards(
+        when(repository.finishUpdateSession(
                 anyLong(), anyLong(), any(), any(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), isNull(), isNull(), isNull(), eq("[]"), eq("[]"),
-                isNull(), isNull()
+                isNull()
         )).thenReturn(-1);
 
         com.runningcity.global.exception.BaseException failure =
@@ -78,6 +78,31 @@ class RunCompletionIsolationTest {
                 failure.getResponseCode()
         );
         verify(repository, never()).batchInsertPoints(anyLong(), any());
+        verify(port, never()).onFinishedPhoneRun(anyLong());
+    }
+
+    @Test
+    void clientRewardsStopBeforeRepositoryAndCompletionPort() {
+        RunNativeRepository repository = mock(RunNativeRepository.class);
+        RunCompletionJobPort port = mock(RunCompletionJobPort.class);
+        RunService service = new RunService(repository, new ObjectMapper(), port);
+        FinishRequest request = request();
+        request.setRewards(new FinishRequest.Rewards());
+
+        com.runningcity.global.exception.BaseException failure =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        com.runningcity.global.exception.BaseException.class,
+                        () -> service.finishSession(7L, 11L, request)
+                );
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                com.runningcity.run.exception.RunResponseCode.CLIENT_REWARDS_NOT_ALLOWED,
+                failure.getResponseCode()
+        );
+        verify(repository, never()).finishUpdateSession(
+                anyLong(), anyLong(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any()
+        );
         verify(port, never()).onFinishedPhoneRun(anyLong());
     }
 
