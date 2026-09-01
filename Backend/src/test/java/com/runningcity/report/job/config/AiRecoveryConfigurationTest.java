@@ -45,8 +45,9 @@ class AiRecoveryConfigurationTest {
     }
 
     @Test
-    void recoveryModeHasExactlyOneCreationCompletionPort() {
-        runner.withPropertyValues(
+    void recoveryModeStartsCompleteTransactionalBeanGraph() {
+        runner.withUserConfiguration(TransactionManagementTestConfiguration.class)
+                .withPropertyValues(
                         "runningcity.ai.recovery.mode=RECOVERY_CONTRACT",
                         "runningcity.ai.recovery.max-attempts=3",
                         "runningcity.ai.recovery.provider-timeout=250ms",
@@ -64,6 +65,7 @@ class AiRecoveryConfigurationTest {
                 )
                 .withBean(AiJobQueryService.class, () -> mock(AiJobQueryService.class))
                 .run(context -> {
+                    assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(RunCompletionJobPort.class);
                     assertThat(context.getBean(RunCompletionJobPort.class))
                             .isInstanceOf(AiJobCreationService.class);
@@ -73,6 +75,12 @@ class AiRecoveryConfigurationTest {
                     assertThat(context).hasSingleBean(AiRecoveryRuntime.class);
                     assertThat(context).hasSingleBean(AiJobWorker.class);
                     assertThat(context).hasSingleBean(AiJobRecoveryScheduler.class);
+                    assertThat(AopUtils.isCglibProxy(
+                            context.getBean(AiJobAttemptService.class)
+                    )).isTrue();
+                    assertThat(AopUtils.isCglibProxy(
+                            context.getBean(AiJobRecoveryScheduler.class)
+                    )).isTrue();
                 });
     }
 
@@ -130,6 +138,15 @@ class AiRecoveryConfigurationTest {
         @Bean
         AiJobAttemptService aiJobAttemptService(JdbcClient jdbcClient) {
             return new AiJobAttemptService(jdbcClient);
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    @EnableTransactionManagement(proxyTargetClass = true)
+    static class TransactionManagementTestConfiguration {
+        @Bean
+        PlatformTransactionManager transactionManager() {
+            return mock(PlatformTransactionManager.class);
         }
     }
 }
