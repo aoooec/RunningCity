@@ -89,6 +89,19 @@ class AiRecoveryContractStaticTest(unittest.TestCase):
         source = RUNNER.read_text(encoding="utf-8")
         self.assertIn('"-connectRetries=10", "-connectRetriesInterval=1"', source)
 
+    def test_gradle_init_script_is_absolute_inside_exact_archive(self) -> None:
+        runner = load(RUNNER, "v2_ai_recovery_contract_gradle_path_test")
+        with tempfile.TemporaryDirectory() as directory:
+            tree = Path(directory).resolve()
+            command = runner.contract_classpath_command(tree)
+
+        init_path = Path(command[command.index("-I") + 1])
+        self.assertTrue(init_path.is_absolute())
+        self.assertEqual(
+            tree / "tools/v2_ai_recovery_contract.init.gradle", init_path
+        )
+        self.assertEqual(["-p", "Backend"], command[2:4])
+
     def test_readiness_timeout_stops_with_stable_reason(self) -> None:
         runner = load(RUNNER, "v2_ai_recovery_contract_timeout_test")
         with self.assertRaisesRegex(runner.Stop, "POSTGRES_STARTUP_TIMEOUT"):

@@ -101,6 +101,14 @@ def docker_port(container: str, internal: str) -> int:
     return int(run(["docker", "port", container, internal]).rsplit(":", 1)[1])
 
 
+def contract_classpath_command(tree: Path) -> list[str]:
+    return [
+        "bash", "Backend/gradlew", "-p", "Backend", "-I",
+        str((tree / "tools/v2_ai_recovery_contract.init.gradle").resolve()),
+        "printAiRecoveryContractClasspath", "-q",
+    ]
+
+
 def psql(container: str, password: str, sql: str) -> str:
     return run(["docker", "exec", "-e", f"PGPASSWORD={password}", container,
                 "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", sql])
@@ -262,11 +270,7 @@ def main() -> int:
             provider_port = int(provider.stdout.readline().strip())
             request(f"http://127.0.0.1:{provider_port}/configure", "POST",
                     {"outcomes": ["stall", "success"]})
-            gradle = run([
-                "bash", "Backend/gradlew", "-p", "Backend", "-I",
-                "tools/v2_ai_recovery_contract.init.gradle",
-                "printAiRecoveryContractClasspath", "-q",
-            ], cwd=tree)
+            gradle = run(contract_classpath_command(tree), cwd=tree)
             classpath = gradle.splitlines()[-1]
             db_port, redis_port = docker_port(database, "5432/tcp"), docker_port(redis, "6379/tcp")
             user_id = seed_user(database, password, nonce)
