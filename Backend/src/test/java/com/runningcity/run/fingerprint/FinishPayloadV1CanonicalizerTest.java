@@ -137,7 +137,7 @@ class FinishPayloadV1CanonicalizerTest {
                 () -> FinishPayloadV1Canonicalizer.canonicalize(request)
         );
 
-        assertEquals(RunResponseCode.INVALID_DECIMAL_VALUE, failure.getResponseCode());
+        assertEquals(RunResponseCode.JSON_SERIALIZATION_FAILED, failure.getResponseCode());
     }
 
     private FinishRequest baseRequest() {

@@ -146,7 +146,7 @@ public final class FinishPayloadV1Canonicalizer {
             return "null";
         }
         if (!Double.isFinite(value)) {
-            throw new BaseException(RunResponseCode.INVALID_DECIMAL_VALUE);
+            throw new BaseException(RunResponseCode.JSON_SERIALIZATION_FAILED);
         }
         BigDecimal normalized = BigDecimal.valueOf(value).stripTrailingZeros();
         return normalized.signum() == 0 ? "0" : normalized.toPlainString();
