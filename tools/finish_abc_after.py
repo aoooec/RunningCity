@@ -35,6 +35,8 @@ EXACT_IMPLEMENTATION_BASE = "c289713a686ea082d0269fcf56266aedd421dfa2"
 EXACT_IMPLEMENTATION_TREE = "e3df2752bd5622ea25c25ab08253dccf8d2f79d1"
 EXACT_PREDECESSOR_H = "3db19ed917078c26ba85fca6db3be92c849e8c0d"
 EXACT_PREDECESSOR_TREE = "d15f059e0cbde53b3b6a4947f0a44b510dd7f8a8"
+EXACT_PREDECESSOR_H2 = "701a0a7ec006f9e5bf04856ae55a89e9e34017d1"
+EXACT_PREDECESSOR_H2_TREE = "452f0ad1db07d279cb839fd754d3daf88650bea5"
 ALLOWED_HARNESS_PATHS = frozenset({
     ".gitignore",
     "tests/test_finish_abc_after.py",
@@ -44,6 +46,7 @@ ALLOWED_SUCCESSOR_PATHS = frozenset({
     "tests/test_finish_abc_after.py",
     "tools/finish_abc_after.py",
 })
+ALLOWED_ADDITIVE_PATHS = ALLOWED_HARNESS_PATHS
 BOOT_JAR_RELATIVE = Path("build/libs/Backend-1.0-SNAPSHOT.jar")
 JWT_ISSUER = "https://auth.runningcity.test"
 
@@ -966,6 +969,12 @@ def main() -> int:
         tracker.begin(Step.SOURCE_GUARDS)
         head = base.run(["git", "rev-parse", "HEAD"])
         parent = base.run(["git", "rev-parse", "HEAD^"])
+        h2_parent = base.run([
+            "git", "rev-parse", f"{EXACT_PREDECESSOR_H2}^"
+        ])
+        h2_tree = base.run([
+            "git", "rev-parse", f"{EXACT_PREDECESSOR_H2}^{{tree}}"
+        ])
         predecessor_parent = base.run([
             "git", "rev-parse", f"{EXACT_PREDECESSOR_H}^"
         ])
@@ -975,8 +984,12 @@ def main() -> int:
         implementation_tree = base.run([
             "git", "rev-parse", f"{EXACT_IMPLEMENTATION_BASE}^{{tree}}"
         ])
-        if parent != EXACT_PREDECESSOR_H:
-            raise ContractStop("EXACT_PREDECESSOR_PARENT_MISMATCH")
+        if parent != EXACT_PREDECESSOR_H2:
+            raise ContractStop("EXACT_H2_PARENT_MISMATCH")
+        if h2_parent != EXACT_PREDECESSOR_H:
+            raise ContractStop("H2_PREDECESSOR_PARENT_MISMATCH")
+        if h2_tree != EXACT_PREDECESSOR_H2_TREE:
+            raise ContractStop("EXACT_H2_TREE_MISMATCH")
         if predecessor_parent != EXACT_IMPLEMENTATION_BASE:
             raise ContractStop("PREDECESSOR_IMPLEMENTATION_PARENT_MISMATCH")
         if predecessor_tree != EXACT_PREDECESSOR_TREE:
@@ -989,14 +1002,32 @@ def main() -> int:
         if changed != ALLOWED_HARNESS_PATHS:
             raise ContractStop("HARNESS_PATH_ALLOWLIST_MISMATCH")
         successor_changed = set(base.run([
-            "git", "diff", "--name-only", EXACT_PREDECESSOR_H, head
+            "git", "diff", "--name-only",
+            EXACT_PREDECESSOR_H, EXACT_PREDECESSOR_H2,
         ]).splitlines())
         if successor_changed != ALLOWED_SUCCESSOR_PATHS:
             raise ContractStop("SUCCESSOR_PATH_ALLOWLIST_MISMATCH")
+        cumulative_changed = set(base.run([
+            "git", "diff", "--name-only", EXACT_PREDECESSOR_H, head
+        ]).splitlines())
+        if cumulative_changed != ALLOWED_HARNESS_PATHS:
+            raise ContractStop("CUMULATIVE_PATH_ALLOWLIST_MISMATCH")
+        additive_changed = set(base.run([
+            "git", "diff", "--name-only", EXACT_PREDECESSOR_H2, head
+        ]).splitlines())
+        if additive_changed != ALLOWED_ADDITIVE_PATHS:
+            raise ContractStop("ADDITIVE_PATH_ALLOWLIST_MISMATCH")
         if base.run(["git", "status", "--porcelain"]):
             raise ContractStop("DIRTY_WORKTREE")
         if RAW_ROOT.name != ARTIFACT_ID or ARTIFACT_ID == PREDECESSOR_ARTIFACT_ID:
             raise ContractStop("ARTIFACT_SEPARATION_MISMATCH")
+        ignored = subprocess.run(
+            ["git", "check-ignore", str(RAW_ROOT / "probe")],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+        ).returncode == 0
+        if not ignored:
+            raise ContractStop("RAW_ROOT_NOT_IGNORED")
         tracker.complete()
 
         tracker.begin(Step.PINNED_IMAGES)
@@ -1326,6 +1357,8 @@ def main() -> int:
             manifest.update({
                 "source": {
                     "harness_commit": head,
+                    "h2_commit": EXACT_PREDECESSOR_H2,
+                    "h2_tree": EXACT_PREDECESSOR_H2_TREE,
                     "predecessor_commit": EXACT_PREDECESSOR_H,
                     "predecessor_tree": EXACT_PREDECESSOR_TREE,
                     "implementation_base": EXACT_IMPLEMENTATION_BASE,

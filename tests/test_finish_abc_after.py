@@ -6,6 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -73,6 +74,14 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
             self.runner.EXACT_PREDECESSOR_TREE,
         )
         self.assertEqual(
+            "701a0a7ec006f9e5bf04856ae55a89e9e34017d1",
+            self.runner.EXACT_PREDECESSOR_H2,
+        )
+        self.assertEqual(
+            "452f0ad1db07d279cb839fd754d3daf88650bea5",
+            self.runner.EXACT_PREDECESSOR_H2_TREE,
+        )
+        self.assertEqual(
             {
                 ".gitignore",
                 "tests/test_finish_abc_after.py",
@@ -87,6 +96,30 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
             },
             set(self.runner.ALLOWED_SUCCESSOR_PATHS),
         )
+        self.assertEqual(
+            set(self.runner.ALLOWED_HARNESS_PATHS),
+            set(self.runner.ALLOWED_ADDITIVE_PATHS),
+        )
+        for artifact_id in (
+            "RCV2-FINISH-ABC-AFTER-001",
+            "RCV2-FINISH-ABC-AFTER-002",
+        ):
+            with self.subTest(artifact_id=artifact_id):
+                ignored = subprocess.run(
+                    [
+                        "git",
+                        "check-ignore",
+                        f".evidence/raw/{artifact_id}/probe",
+                    ],
+                    cwd=ROOT,
+                    stdout=subprocess.PIPE,
+                    text=True,
+                )
+                self.assertEqual(0, ignored.returncode)
+
+    def test_raw_root_preflight_guard_is_bounded(self) -> None:
+        self.assertIn('"git", "check-ignore"', self.source)
+        self.assertIn('raise ContractStop("RAW_ROOT_NOT_IGNORED")', self.source)
 
     def test_base_stop_is_bounded_without_exception_text(self) -> None:
         secret = "docker inspect failed at /private/secret with token=abc"

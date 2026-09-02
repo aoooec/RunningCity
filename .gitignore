@@ -2,6 +2,7 @@
 /.evidence/raw/RCV2-FINISH-TRUST-001/
 /.evidence/raw/RCV2-FINISH-OWNER-AUTH-AFTER-001/
 /.evidence/raw/RCV2-FINISH-ABC-AFTER-001/
+/.evidence/raw/RCV2-FINISH-ABC-AFTER-002/
 
 # docker / deploy
 /deploy/secrets
