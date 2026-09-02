@@ -51,11 +51,29 @@ class RunControllerOwnerTest {
         when(currentUser.requireUserId()).thenReturn(7L);
         RunController controller = new RunController(service, router, currentUser);
         FinishRequest request = new FinishRequest();
+        when(service.finishSession(7L, 11L, request))
+                .thenReturn(RunService.FinishSessionOutcome.FIRST_APPLIED);
 
         controller.finish(11L, request, 7L);
 
         verify(service).finishSession(7L, 11L, request);
         verify(router).afterPhoneCompletion(7L, 11L, request);
+    }
+
+    @Test
+    void idempotentRetryReturnsSuccessWithoutRouterInvocation() {
+        RunService service = mock(RunService.class);
+        AiGenerationModeRouter router = mock(AiGenerationModeRouter.class);
+        CurrentUser currentUser = mock(CurrentUser.class);
+        when(currentUser.requireUserId()).thenReturn(7L);
+        RunController controller = new RunController(service, router, currentUser);
+        FinishRequest request = new FinishRequest();
+        when(service.finishSession(7L, 11L, request))
+                .thenReturn(RunService.FinishSessionOutcome.IDEMPOTENT_RETRY);
+
+        controller.finish(11L, request, 7L);
+
+        verify(router, never()).afterPhoneCompletion(anyLong(), anyLong(), any());
     }
 
     @Test

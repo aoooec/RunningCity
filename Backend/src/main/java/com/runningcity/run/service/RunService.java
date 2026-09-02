@@ -7,6 +7,7 @@ import com.runningcity.run.dto.CreateSessionResponse;
 import com.runningcity.run.dto.FinishRequest;
 import com.runningcity.run.dto.WatchUploadRequest;
 import com.runningcity.run.exception.RunResponseCode;
+import com.runningcity.run.fingerprint.FinishPayloadV1Canonicalizer;
 import com.runningcity.run.repository.RunNativeRepository;
 import com.runningcity.run.port.RunCompletionJobPort;
 import lombok.RequiredArgsConstructor;
@@ -22,6 +23,11 @@ import static com.runningcity.run.util.RunValidators.validateGps;
 @Service
 @RequiredArgsConstructor
 public class RunService {
+
+    public enum FinishSessionOutcome {
+        FIRST_APPLIED,
+        IDEMPOTENT_RETRY
+    }
 
     private final RunNativeRepository nativeRepository;
     private final ObjectMapper objectMapper;
@@ -40,7 +46,7 @@ public class RunService {
 
     /** 세션 종료 (모바일 Finish) — 서비스는 Instant만 사용 */
     @Transactional
-    public void finishSession(long userId, long sid, FinishRequest req) {
+    public FinishSessionOutcome finishSession(long userId, long sid, FinishRequest req) {
         if (req.getRewards() != null) {
             throw new BaseException(RunResponseCode.CLIENT_REWARDS_NOT_ALLOWED);
         }
@@ -55,7 +61,11 @@ public class RunService {
         List<? extends com.runningcity.run.dto.common.GpsPointLike> gps = req.getGpsPoints();
         validateGps(gps);
 
-        int finishOutcome = nativeRepository.finishUpdateSession(
+        FinishPayloadV1Canonicalizer.CanonicalFinish canonical =
+                FinishPayloadV1Canonicalizer.canonicalize(req);
+
+        RunNativeRepository.FinishPersistenceOutcome finishOutcome =
+                nativeRepository.finishUpdateSession(
                 sid,
                 userId,
                 st,
@@ -70,10 +80,18 @@ public class RunService {
                 req.getSummary().getElevation(),
                 toJsonString(req.getCadenceRecords()),
                 toJsonString(req.getHeartRateRecords()),
-                req.getClientSecretKey()
+                req.getClientSecretKey(),
+                canonical.schemaVersion(),
+                canonical.sha256()
         );
-        if (finishOutcome < 0) {
+        if (finishOutcome == RunNativeRepository.FinishPersistenceOutcome.NOT_FOUND) {
             throw new BaseException(RunResponseCode.SESSION_NOT_FOUND);
+        }
+        if (finishOutcome == RunNativeRepository.FinishPersistenceOutcome.CONFLICT) {
+            throw new BaseException(RunResponseCode.SESSION_FINALIZED);
+        }
+        if (finishOutcome == RunNativeRepository.FinishPersistenceOutcome.IDEMPOTENT_RETRY) {
+            return FinishSessionOutcome.IDEMPOTENT_RETRY;
         }
 
         // ✅ GPS가 1개 이상 있을 때만 포인트/라인 처리
@@ -88,6 +106,7 @@ public class RunService {
         }
 
         completionJobPort.onFinishedPhoneRun(sid);
+        return FinishSessionOutcome.FIRST_APPLIED;
     }
 
     /** 워치 사후 동기화 업로드 */

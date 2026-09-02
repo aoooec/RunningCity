@@ -217,8 +217,15 @@ public class RunNativeRepository {
 
 
 
-    /** Finish: owner session의 요약/JSON/종료시간만 업데이트한다. */
-    public int finishUpdateSession(
+    public enum FinishPersistenceOutcome {
+        NOT_FOUND,
+        FIRST_APPLIED,
+        IDEMPOTENT_RETRY,
+        CONFLICT
+    }
+
+    /** Finish: owner session을 잠그고 최초 확정/동일 재시도/충돌을 원자적으로 판정한다. */
+    public FinishPersistenceOutcome finishUpdateSession(
             long sid,
             long uid,
             Instant startTime,
@@ -226,7 +233,9 @@ public class RunNativeRepository {
             Integer totalSteps, Double totalDistance, Integer totalCalories,
             Integer avgHeartRate, Integer duration, Integer avgCadence, Integer avgPace, Double elevation,
             String cadenceJson, String hrJson,
-            String clientKey
+            String clientKey,
+            short finishSchemaVersion,
+            String finishSha256
     ) {
         // null-safe timestamptz 변환
         OffsetDateTime st = (startTime == null) ? null : OffsetDateTime.ofInstant(startTime, ZoneOffset.UTC);
@@ -248,11 +257,13 @@ public class RunNativeRepository {
                 // JSON 파라미터는 Types.OTHER로 명시 (null 허용)
                 .addValue("cadJson",     cadenceJson, java.sql.Types.OTHER)
                 .addValue("hrJson",      hrJson,      java.sql.Types.OTHER)
-                .addValue("clientKey",   clientKey, java.sql.Types.VARCHAR);
+                .addValue("clientKey",   clientKey, java.sql.Types.VARCHAR)
+                .addValue("finishVersion", finishSchemaVersion)
+                .addValue("finishSha256", finishSha256);
 
         String sql = """
-        WITH sel AS (
-          SELECT 1 AS owner_match
+        WITH locked AS MATERIALIZED (
+          SELECT end_time, finish_payload_schema_version, finish_payload_sha256
           FROM run_session
           WHERE session_id = :sid AND user_id = :uid
           FOR UPDATE
@@ -260,23 +271,8 @@ public class RunNativeRepository {
         upd AS (
           UPDATE run_session rs
           SET
-            -- 요청 startTime이 더 이르면 교체 (NULL 방지)
-            start_time = CASE
-                           WHEN :st IS NOT NULL
-                                AND (rs.start_time IS NULL OR :st < rs.start_time)
-                             THEN :st
-                           ELSE rs.start_time
-                         END,
-            -- end_time: 제약(end_time >= start_time) 보정 + et가 NULL일 때 rs.end_time 유지
-            end_time   = GREATEST(
-                           COALESCE(:et, rs.end_time),
-                           CASE
-                             WHEN :st IS NOT NULL
-                                  AND (rs.start_time IS NULL OR :st < rs.start_time)
-                               THEN :st
-                             ELSE rs.start_time
-                           END
-                         ),
+            start_time          = :st,
+            end_time            = :et,
             total_steps        = :steps,
             total_distance     = :dist,
             total_calories     = :cal,
@@ -291,19 +287,31 @@ public class RunNativeRepository {
                                    WHEN :clientKey IS NOT NULL AND rs.client_secret_key IS NULL
                                      THEN :clientKey
                                    ELSE rs.client_secret_key
-                                 END
-          FROM sel
+                                 END,
+            finish_payload_schema_version = :finishVersion,
+            finish_payload_sha256 = :finishSha256
           WHERE rs.session_id = :sid AND rs.user_id = :uid
+            AND EXISTS (
+              SELECT 1 FROM locked WHERE end_time IS NULL
+            )
           RETURNING 1
         )
         SELECT CASE
-          WHEN EXISTS (SELECT 1 FROM upd) THEN 0
-          ELSE -1
+          WHEN NOT EXISTS (SELECT 1 FROM locked) THEN 'NOT_FOUND'
+          WHEN EXISTS (SELECT 1 FROM upd) THEN 'FIRST_APPLIED'
+          WHEN EXISTS (
+            SELECT 1 FROM locked
+            WHERE finish_payload_schema_version = :finishVersion
+              AND finish_payload_sha256 = :finishSha256
+          ) THEN 'IDEMPOTENT_RETRY'
+          ELSE 'CONFLICT'
         END AS outcome
     """;
 
-        Integer outcome = jdbc.queryForObject(sql, p, Integer.class);
-        return outcome == null ? -1 : outcome; // -1: owner/session 없음, 0: 종료
+        String outcome = jdbc.queryForObject(sql, p, String.class);
+        return outcome == null
+                ? FinishPersistenceOutcome.NOT_FOUND
+                : FinishPersistenceOutcome.valueOf(outcome);
     }
 
 }

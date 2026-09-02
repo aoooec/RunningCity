@@ -47,8 +47,11 @@ public class RunController {
         if (req.getRewards() != null) {
             throw new BaseException(RunResponseCode.CLIENT_REWARDS_NOT_ALLOWED);
         }
-        runService.finishSession(authenticatedUserId, sessionId, req);
-        generationRouter.afterPhoneCompletion(authenticatedUserId, sessionId, req);
+        RunService.FinishSessionOutcome outcome =
+                runService.finishSession(authenticatedUserId, sessionId, req);
+        if (outcome == RunService.FinishSessionOutcome.FIRST_APPLIED) {
+            generationRouter.afterPhoneCompletion(authenticatedUserId, sessionId, req);
+        }
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS));
     }
 

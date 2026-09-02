@@ -9,7 +9,10 @@ import org.junit.jupiter.api.Test;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyDouble;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyShort;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.inOrder;
@@ -25,6 +28,11 @@ class RunCompletionIsolationTest {
         RunCompletionJobPort port = mock(RunCompletionJobPort.class);
         RunService service = new RunService(repository, new ObjectMapper(), port);
         FinishRequest request = request();
+        when(repository.finishUpdateSession(
+                anyLong(), anyLong(), any(), any(), isNull(), isNull(), isNull(),
+                isNull(), isNull(), isNull(), isNull(), isNull(), eq("[]"),
+                eq("[]"), isNull(), anyShort(), anyString()
+        )).thenReturn(RunNativeRepository.FinishPersistenceOutcome.FIRST_APPLIED);
 
         service.finishSession(7L, 11L, request);
 
@@ -32,7 +40,7 @@ class RunCompletionIsolationTest {
         order.verify(repository).finishUpdateSession(
                 eq(11L), eq(7L), any(), any(), isNull(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), isNull(), isNull(), eq("[]"), eq("[]"),
-                isNull()
+                isNull(), eq((short) 1), anyString()
         );
         order.verify(port).onFinishedPhoneRun(11L);
     }
@@ -46,7 +54,7 @@ class RunCompletionIsolationTest {
                 .when(repository).finishUpdateSession(
                         anyLong(), anyLong(), any(), any(), isNull(), isNull(), isNull(),
                         isNull(), isNull(), isNull(), isNull(), isNull(), eq("[]"),
-                        eq("[]"), isNull()
+                        eq("[]"), isNull(), anyShort(), anyString()
                 );
 
         org.junit.jupiter.api.Assertions.assertThrows(
@@ -64,8 +72,8 @@ class RunCompletionIsolationTest {
         when(repository.finishUpdateSession(
                 anyLong(), anyLong(), any(), any(), isNull(), isNull(), isNull(),
                 isNull(), isNull(), isNull(), isNull(), isNull(), eq("[]"), eq("[]"),
-                isNull()
-        )).thenReturn(-1);
+                isNull(), anyShort(), anyString()
+        )).thenReturn(RunNativeRepository.FinishPersistenceOutcome.NOT_FOUND);
 
         com.runningcity.global.exception.BaseException failure =
                 org.junit.jupiter.api.Assertions.assertThrows(
@@ -101,8 +109,53 @@ class RunCompletionIsolationTest {
         );
         verify(repository, never()).finishUpdateSession(
                 anyLong(), anyLong(), any(), any(), any(), any(), any(), any(), any(),
-                any(), any(), any(), any(), any(), any()
+                any(), any(), any(), any(), any(), any(), anyShort(), anyString()
         );
+        verify(port, never()).onFinishedPhoneRun(anyLong());
+    }
+
+    @Test
+    void idempotentRetrySkipsEveryDownstreamSideEffect() {
+        RunNativeRepository repository = mock(RunNativeRepository.class);
+        RunCompletionJobPort port = mock(RunCompletionJobPort.class);
+        RunService service = new RunService(repository, new ObjectMapper(), port);
+        when(repository.finishUpdateSession(
+                anyLong(), anyLong(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), anyShort(), anyString()
+        )).thenReturn(RunNativeRepository.FinishPersistenceOutcome.IDEMPOTENT_RETRY);
+
+        RunService.FinishSessionOutcome outcome = service.finishSession(7L, 11L, request());
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                RunService.FinishSessionOutcome.IDEMPOTENT_RETRY,
+                outcome
+        );
+        verify(repository, never()).batchInsertPoints(anyLong(), any());
+        verify(repository, never()).upsertRouteAndLength(anyLong(), anyDouble());
+        verify(port, never()).onFinishedPhoneRun(anyLong());
+    }
+
+    @Test
+    void conflictSkipsEveryDownstreamSideEffect() {
+        RunNativeRepository repository = mock(RunNativeRepository.class);
+        RunCompletionJobPort port = mock(RunCompletionJobPort.class);
+        RunService service = new RunService(repository, new ObjectMapper(), port);
+        when(repository.finishUpdateSession(
+                anyLong(), anyLong(), any(), any(), any(), any(), any(), any(), any(),
+                any(), any(), any(), any(), any(), any(), anyShort(), anyString()
+        )).thenReturn(RunNativeRepository.FinishPersistenceOutcome.CONFLICT);
+
+        com.runningcity.global.exception.BaseException failure =
+                org.junit.jupiter.api.Assertions.assertThrows(
+                        com.runningcity.global.exception.BaseException.class,
+                        () -> service.finishSession(7L, 11L, request())
+                );
+
+        org.junit.jupiter.api.Assertions.assertEquals(
+                com.runningcity.run.exception.RunResponseCode.SESSION_FINALIZED,
+                failure.getResponseCode()
+        );
+        verify(repository, never()).batchInsertPoints(anyLong(), any());
         verify(port, never()).onFinishedPhoneRun(anyLong());
     }
 
