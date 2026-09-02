@@ -28,8 +28,11 @@ import v2_ai_recovery_contract as base
 
 
 ROOT = TOOLS.parent
-ARTIFACT_ID = "RCV2-FINISH-ABC-AFTER-002"
-PREDECESSOR_ARTIFACT_ID = "RCV2-FINISH-ABC-AFTER-001"
+ARTIFACT_ID = "RCV2-FINISH-ABC-AFTER-003"
+PREDECESSOR_ARTIFACT_IDS = frozenset({
+    "RCV2-FINISH-ABC-AFTER-001",
+    "RCV2-FINISH-ABC-AFTER-002",
+})
 RAW_ROOT = ROOT / ".evidence/raw" / ARTIFACT_ID
 EXACT_IMPLEMENTATION_BASE = "c289713a686ea082d0269fcf56266aedd421dfa2"
 EXACT_IMPLEMENTATION_TREE = "e3df2752bd5622ea25c25ab08253dccf8d2f79d1"
@@ -37,6 +40,8 @@ EXACT_PREDECESSOR_H = "3db19ed917078c26ba85fca6db3be92c849e8c0d"
 EXACT_PREDECESSOR_TREE = "d15f059e0cbde53b3b6a4947f0a44b510dd7f8a8"
 EXACT_PREDECESSOR_H2 = "701a0a7ec006f9e5bf04856ae55a89e9e34017d1"
 EXACT_PREDECESSOR_H2_TREE = "452f0ad1db07d279cb839fd754d3daf88650bea5"
+EXACT_PREDECESSOR_H3 = "b0c1f587597bc6ede3ee63f44c8c65e34c51e3d7"
+EXACT_PREDECESSOR_H3_TREE = "d7c2363c5f945ff474c5965a1ee778fd89601d49"
 ALLOWED_HARNESS_PATHS = frozenset({
     ".gitignore",
     "tests/test_finish_abc_after.py",
@@ -47,6 +52,7 @@ ALLOWED_SUCCESSOR_PATHS = frozenset({
     "tools/finish_abc_after.py",
 })
 ALLOWED_ADDITIVE_PATHS = ALLOWED_HARNESS_PATHS
+ALLOWED_H4_PATHS = ALLOWED_HARNESS_PATHS
 BOOT_JAR_RELATIVE = Path("build/libs/Backend-1.0-SNAPSHOT.jar")
 JWT_ISSUER = "https://auth.runningcity.test"
 
@@ -785,6 +791,19 @@ def minimal_safe_manifest() -> dict[str, object]:
     }
 
 
+def evidence_environment(migration: dict[str, object]) -> dict[str, object]:
+    return {
+        "postgis_image": base.POSTGIS,
+        "flyway_image": base.FLYWAY,
+        "redis_image": base.REDIS,
+        "host_bindings_loopback_only": True,
+        "docker_network_internal": False,
+        "external_provider_used": False,
+        "boot_jar_health": "UP",
+        "migration": migration,
+    }
+
+
 def _walk_keys(value: object):
     if isinstance(value, dict):
         for key, nested in value.items():
@@ -969,6 +988,12 @@ def main() -> int:
         tracker.begin(Step.SOURCE_GUARDS)
         head = base.run(["git", "rev-parse", "HEAD"])
         parent = base.run(["git", "rev-parse", "HEAD^"])
+        h3_parent = base.run([
+            "git", "rev-parse", f"{EXACT_PREDECESSOR_H3}^"
+        ])
+        h3_tree = base.run([
+            "git", "rev-parse", f"{EXACT_PREDECESSOR_H3}^{{tree}}"
+        ])
         h2_parent = base.run([
             "git", "rev-parse", f"{EXACT_PREDECESSOR_H2}^"
         ])
@@ -984,8 +1009,12 @@ def main() -> int:
         implementation_tree = base.run([
             "git", "rev-parse", f"{EXACT_IMPLEMENTATION_BASE}^{{tree}}"
         ])
-        if parent != EXACT_PREDECESSOR_H2:
-            raise ContractStop("EXACT_H2_PARENT_MISMATCH")
+        if parent != EXACT_PREDECESSOR_H3:
+            raise ContractStop("EXACT_H3_PARENT_MISMATCH")
+        if h3_parent != EXACT_PREDECESSOR_H2:
+            raise ContractStop("H3_PREDECESSOR_PARENT_MISMATCH")
+        if h3_tree != EXACT_PREDECESSOR_H3_TREE:
+            raise ContractStop("EXACT_H3_TREE_MISMATCH")
         if h2_parent != EXACT_PREDECESSOR_H:
             raise ContractStop("H2_PREDECESSOR_PARENT_MISMATCH")
         if h2_tree != EXACT_PREDECESSOR_H2_TREE:
@@ -1013,13 +1042,19 @@ def main() -> int:
         if cumulative_changed != ALLOWED_HARNESS_PATHS:
             raise ContractStop("CUMULATIVE_PATH_ALLOWLIST_MISMATCH")
         additive_changed = set(base.run([
-            "git", "diff", "--name-only", EXACT_PREDECESSOR_H2, head
+            "git", "diff", "--name-only",
+            EXACT_PREDECESSOR_H2, EXACT_PREDECESSOR_H3,
         ]).splitlines())
         if additive_changed != ALLOWED_ADDITIVE_PATHS:
             raise ContractStop("ADDITIVE_PATH_ALLOWLIST_MISMATCH")
+        h4_changed = set(base.run([
+            "git", "diff", "--name-only", EXACT_PREDECESSOR_H3, head
+        ]).splitlines())
+        if h4_changed != ALLOWED_H4_PATHS:
+            raise ContractStop("H4_PATH_ALLOWLIST_MISMATCH")
         if base.run(["git", "status", "--porcelain"]):
             raise ContractStop("DIRTY_WORKTREE")
-        if RAW_ROOT.name != ARTIFACT_ID or ARTIFACT_ID == PREDECESSOR_ARTIFACT_ID:
+        if RAW_ROOT.name != ARTIFACT_ID or ARTIFACT_ID in PREDECESSOR_ARTIFACT_IDS:
             raise ContractStop("ARTIFACT_SEPARATION_MISMATCH")
         ignored = subprocess.run(
             ["git", "check-ignore", str(RAW_ROOT / "probe")],
@@ -1065,7 +1100,7 @@ def main() -> int:
             tracker.complete()
 
             tracker.begin(Step.INFRA_START)
-            base.run(["docker", "network", "create", "--internal", network])
+            base.run(["docker", "network", "create", network])
             base.run([
                 "docker", "run", "-d", "--pull=never", "--name", database,
                 "--network", network, "-p", "127.0.0.1::5432",
@@ -1357,6 +1392,8 @@ def main() -> int:
             manifest.update({
                 "source": {
                     "harness_commit": head,
+                    "h3_commit": EXACT_PREDECESSOR_H3,
+                    "h3_tree": EXACT_PREDECESSOR_H3_TREE,
                     "h2_commit": EXACT_PREDECESSOR_H2,
                     "h2_tree": EXACT_PREDECESSOR_H2_TREE,
                     "predecessor_commit": EXACT_PREDECESSOR_H,
@@ -1372,15 +1409,7 @@ def main() -> int:
                         tree / "tests/test_finish_abc_after.py"
                     ),
                 },
-                "environment": {
-                    "postgis_image": base.POSTGIS,
-                    "flyway_image": base.FLYWAY,
-                    "redis_image": base.REDIS,
-                    "loopback_only": True,
-                    "external_provider_used": False,
-                    "boot_jar_health": "UP",
-                    "migration": migration,
-                },
+                "environment": evidence_environment(migration),
                 "http": {
                     "login_contract": login_category,
                     "matrix": http_categories,

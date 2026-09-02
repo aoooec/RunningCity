@@ -31,12 +31,12 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.raw_existed_before_import = (
-            ROOT / ".evidence/raw/RCV2-FINISH-ABC-AFTER-002"
+            ROOT / ".evidence/raw/RCV2-FINISH-ABC-AFTER-003"
         ).exists()
         cls.runner = load_runner()
         cls.source = RUNNER.read_text(encoding="utf-8")
 
-    def test_import_does_not_create_gate_two_artifact(self) -> None:
+    def test_import_does_not_create_current_gate_artifact(self) -> None:
         self.assertEqual(
             self.raw_existed_before_import,
             self.runner.RAW_ROOT.exists(),
@@ -44,17 +44,20 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
         self.assertFalse(self.runner.RAW_ROOT.exists())
 
     def test_exact_base_tree_paths_and_new_raw_root_are_fixed(self) -> None:
-        self.assertEqual("RCV2-FINISH-ABC-AFTER-002", self.runner.ARTIFACT_ID)
+        self.assertEqual("RCV2-FINISH-ABC-AFTER-003", self.runner.ARTIFACT_ID)
         self.assertEqual(
-            "RCV2-FINISH-ABC-AFTER-001",
-            self.runner.PREDECESSOR_ARTIFACT_ID,
+            {
+                "RCV2-FINISH-ABC-AFTER-001",
+                "RCV2-FINISH-ABC-AFTER-002",
+            },
+            set(self.runner.PREDECESSOR_ARTIFACT_IDS),
         )
-        self.assertNotEqual(
+        self.assertNotIn(
             self.runner.ARTIFACT_ID,
-            self.runner.PREDECESSOR_ARTIFACT_ID,
+            self.runner.PREDECESSOR_ARTIFACT_IDS,
         )
         self.assertEqual(
-            ROOT / ".evidence/raw/RCV2-FINISH-ABC-AFTER-002",
+            ROOT / ".evidence/raw/RCV2-FINISH-ABC-AFTER-003",
             self.runner.RAW_ROOT,
         )
         self.assertEqual(
@@ -82,6 +85,14 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
             self.runner.EXACT_PREDECESSOR_H2_TREE,
         )
         self.assertEqual(
+            "b0c1f587597bc6ede3ee63f44c8c65e34c51e3d7",
+            self.runner.EXACT_PREDECESSOR_H3,
+        )
+        self.assertEqual(
+            "d7c2363c5f945ff474c5965a1ee778fd89601d49",
+            self.runner.EXACT_PREDECESSOR_H3_TREE,
+        )
+        self.assertEqual(
             {
                 ".gitignore",
                 "tests/test_finish_abc_after.py",
@@ -100,9 +111,14 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
             set(self.runner.ALLOWED_HARNESS_PATHS),
             set(self.runner.ALLOWED_ADDITIVE_PATHS),
         )
+        self.assertEqual(
+            set(self.runner.ALLOWED_HARNESS_PATHS),
+            set(self.runner.ALLOWED_H4_PATHS),
+        )
         for artifact_id in (
             "RCV2-FINISH-ABC-AFTER-001",
             "RCV2-FINISH-ABC-AFTER-002",
+            "RCV2-FINISH-ABC-AFTER-003",
         ):
             with self.subTest(artifact_id=artifact_id):
                 ignored = subprocess.run(
@@ -120,6 +136,46 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
     def test_raw_root_preflight_guard_is_bounded(self) -> None:
         self.assertIn('"git", "check-ignore"', self.source)
         self.assertIn('raise ContractStop("RAW_ROOT_NOT_IGNORED")', self.source)
+
+    def test_network_contract_keeps_loopback_publishes_without_internal(self) -> None:
+        tree = ast.parse(self.source)
+        main = next(
+            node for node in tree.body
+            if isinstance(node, ast.FunctionDef) and node.name == "main"
+        )
+        main_source = ast.get_source_segment(self.source, main)
+        self.assertIsNotNone(main_source)
+        assert main_source is not None
+        self.assertIn(
+            'base.run(["docker", "network", "create", network])',
+            main_source,
+        )
+        self.assertNotIn(
+            '["docker", "network", "create", "--internal", network]',
+            main_source,
+        )
+        self.assertEqual(1, main_source.count('"127.0.0.1::5432"'))
+        self.assertEqual(1, main_source.count('"127.0.0.1::6379"'))
+
+    def test_evidence_environment_states_exact_network_boundary(self) -> None:
+        migration = {"latest_version": 4}
+        self.assertEqual(
+            {
+                "postgis_image": self.runner.base.POSTGIS,
+                "flyway_image": self.runner.base.FLYWAY,
+                "redis_image": self.runner.base.REDIS,
+                "host_bindings_loopback_only": True,
+                "docker_network_internal": False,
+                "external_provider_used": False,
+                "boot_jar_health": "UP",
+                "migration": migration,
+            },
+            self.runner.evidence_environment(migration),
+        )
+        self.assertNotIn(
+            "loopback_only",
+            self.runner.evidence_environment(migration),
+        )
 
     def test_base_stop_is_bounded_without_exception_text(self) -> None:
         secret = "docker inspect failed at /private/secret with token=abc"
