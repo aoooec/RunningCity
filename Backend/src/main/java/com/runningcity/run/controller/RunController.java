@@ -5,22 +5,44 @@ import com.runningcity.global.exception.BaseException;
 import com.runningcity.global.response.ApiResponse;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.service.AiGenerationModeRouter;
+import com.runningcity.run.analysis.distance.DistanceSnapshotRequestPort;
 import com.runningcity.run.dto.*;
 import com.runningcity.run.exception.RunResponseCode;
 import com.runningcity.run.service.RunService;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/sessions") // (global) context-path: /api/v1
-@RequiredArgsConstructor
 public class RunController {
     private final RunService runService;
     private final AiGenerationModeRouter generationRouter;
     private final CurrentUser currentUser;
+    private final DistanceSnapshotRequestPort distanceSnapshotRequestPort;
+
+    @Autowired
+    public RunController(
+            RunService runService,
+            AiGenerationModeRouter generationRouter,
+            CurrentUser currentUser,
+            DistanceSnapshotRequestPort distanceSnapshotRequestPort
+    ) {
+        this.runService = runService;
+        this.generationRouter = generationRouter;
+        this.currentUser = currentUser;
+        this.distanceSnapshotRequestPort = distanceSnapshotRequestPort;
+    }
+
+    public RunController(
+            RunService runService,
+            AiGenerationModeRouter generationRouter,
+            CurrentUser currentUser
+    ) {
+        this(runService, generationRouter, currentUser, ignored -> { });
+    }
     // private static final long userId = 1L; // 로그인 없으니 임시 1 고정
 
     // RunController에 추가
@@ -50,6 +72,7 @@ public class RunController {
         RunService.FinishSessionOutcome outcome =
                 runService.finishSession(authenticatedUserId, sessionId, req);
         if (outcome == RunService.FinishSessionOutcome.FIRST_APPLIED) {
+            distanceSnapshotRequestPort.afterFirstAppliedPhoneFinish(sessionId);
             generationRouter.afterPhoneCompletion(authenticatedUserId, sessionId, req);
         }
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS));
