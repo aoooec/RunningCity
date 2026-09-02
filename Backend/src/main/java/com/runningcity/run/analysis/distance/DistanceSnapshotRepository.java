@@ -40,17 +40,53 @@ public class DistanceSnapshotRepository {
         List<DistanceSnapshotSource> sources = jdbc.query(
                 sql,
                 new MapSqlParameterSource("sessionId", sessionId),
-                (rs, rowNumber) -> new DistanceSnapshotSource(
-                        rs.getLong("session_id"),
-                        rs.getLong("user_id"),
-                        rs.getString("type"),
-                        rs.getString("device_type"),
-                        rs.getShort("finish_payload_schema_version"),
-                        rs.getString("finish_payload_sha256"),
-                        rs.getObject("length_m", Double.class)
-                )
+                (rs, rowNumber) -> mapSource(rs)
         );
         return sources.stream().findFirst();
+    }
+
+    public Optional<DistanceSnapshotSource> claimNextMissingAfterActivation(
+            String contractVersion
+    ) {
+        String sql = """
+                SELECT
+                    rs.session_id,
+                    rs.user_id,
+                    rs.type,
+                    rs.device_type,
+                    rs.finish_payload_schema_version,
+                    rs.finish_payload_sha256,
+                    rr.length_m
+                FROM distance_snapshot_contract_activation activation
+                JOIN run_session rs
+                  ON rs.updated_at >= activation.activated_at
+                LEFT JOIN run_route rr ON rr.session_id = rs.session_id
+                WHERE activation.snapshot_contract_version = :snapshotContractVersion
+                  AND rs.type = 'NORMAL'
+                  AND rs.device_type = 'PHONE'
+                  AND rs.end_time IS NOT NULL
+                  AND rs.finish_payload_schema_version = 1
+                  AND rs.finish_payload_sha256 IS NOT NULL
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM run_distance_analysis_snapshot snapshot
+                      WHERE snapshot.source_session_id = rs.session_id
+                        AND snapshot.source_finish_schema_version =
+                            rs.finish_payload_schema_version
+                        AND snapshot.source_finish_sha256 = rs.finish_payload_sha256
+                        AND snapshot.snapshot_contract_version =
+                            activation.snapshot_contract_version
+                  )
+                ORDER BY rs.updated_at, rs.session_id
+                LIMIT 1
+                FOR UPDATE OF rs SKIP LOCKED
+                """;
+
+        return jdbc.query(
+                sql,
+                new MapSqlParameterSource("snapshotContractVersion", contractVersion),
+                (rs, rowNumber) -> mapSource(rs)
+        ).stream().findFirst();
     }
 
     public Optional<DistanceAnalysisSnapshot> insert(
@@ -163,6 +199,18 @@ public class DistanceSnapshotRepository {
                 rs.getObject("canonical_metres", Long.class),
                 DistanceFact.Reason.valueOf(rs.getString("reason")),
                 calculatedAt.toInstant()
+        );
+    }
+
+    private DistanceSnapshotSource mapSource(ResultSet rs) throws SQLException {
+        return new DistanceSnapshotSource(
+                rs.getLong("session_id"),
+                rs.getLong("user_id"),
+                rs.getString("type"),
+                rs.getString("device_type"),
+                rs.getShort("finish_payload_schema_version"),
+                rs.getString("finish_payload_sha256"),
+                rs.getObject("length_m", Double.class)
         );
     }
 }

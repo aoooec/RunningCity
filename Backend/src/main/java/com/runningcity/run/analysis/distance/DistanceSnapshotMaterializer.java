@@ -16,31 +16,42 @@ public class DistanceSnapshotMaterializer {
     private final DistanceSnapshotRepository repository;
     private final DistanceFactCanonicalizer canonicalizer = new DistanceFactCanonicalizer();
 
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional(propagation = Propagation.REQUIRED)
     public Optional<DistanceAnalysisSnapshot> materialize(long sessionId) {
         Optional<DistanceSnapshotSource> source = repository.findEligibleSource(sessionId);
         if (source.isEmpty()) {
             return Optional.empty();
         }
 
-        DistanceFact fact = canonicalizer.canonicalize(source.get().routeLengthMetres());
+        return Optional.of(materializeWithinTransaction(source.get()));
+    }
+
+    @Transactional(propagation = Propagation.REQUIRED)
+    public DistanceAnalysisSnapshot materializeClaimed(DistanceSnapshotSource source) {
+        return materializeWithinTransaction(source);
+    }
+
+    private DistanceAnalysisSnapshot materializeWithinTransaction(
+            DistanceSnapshotSource source
+    ) {
+        DistanceFact fact = canonicalizer.canonicalize(source.routeLengthMetres());
         Optional<DistanceAnalysisSnapshot> inserted = repository.insert(
-                source.get(), CONTRACT_VERSION, fact
+                source, CONTRACT_VERSION, fact
         );
         if (inserted.isPresent()) {
-            return inserted;
+            return inserted.get();
         }
 
         DistanceAnalysisSnapshot existing = repository
-                .findByIdentity(source.get(), CONTRACT_VERSION)
+                .findByIdentity(source, CONTRACT_VERSION)
                 .orElseThrow(() -> new DistanceSnapshotMaterializationException(
                         DistanceSnapshotMaterializationException.ErrorCode.CONFLICT_ROW_NOT_VISIBLE
                 ));
-        if (!existing.hasSamePayload(source.get(), CONTRACT_VERSION, fact)) {
+        if (!existing.hasSamePayload(source, CONTRACT_VERSION, fact)) {
             throw new DistanceSnapshotMaterializationException(
                     DistanceSnapshotMaterializationException.ErrorCode.CONFLICT_PAYLOAD_MISMATCH
             );
         }
-        return Optional.of(existing);
+        return existing;
     }
 }
