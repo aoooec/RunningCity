@@ -285,7 +285,7 @@ def main() -> int:
 
             for image in (POSTGIS_IMAGE, FLYWAY_IMAGE, REDIS_IMAGE):
                 run(["docker", "image", "inspect", image])
-            run(["docker", "network", "create", "--internal", network])
+            run(["docker", "network", "create", network])
             created_network = True
             run([
                 "docker", "run", "-d", "--pull=never", "--name", database,
@@ -448,6 +448,14 @@ def main() -> int:
                 "snapshots_after_kill": snapshots_after_kill,
                 "recovered_snapshot": recovered,
                 "claim_boundary": "AT_MOST_ONE_PERSISTED_NOT_EXACTLY_ONCE_EXECUTION",
+                "environment": {
+                    "postgis_image": POSTGIS_IMAGE,
+                    "flyway_image": FLYWAY_IMAGE,
+                    "redis_image": REDIS_IMAGE,
+                    "host_bindings_loopback_only": True,
+                    "docker_network_internal": False,
+                    "external_provider_used": False,
+                },
             })
     except (ContractFailure, subprocess.TimeoutExpired) as exception:
         failure = sanitize(str(exception))

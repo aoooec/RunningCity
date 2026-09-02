@@ -24,13 +24,27 @@ class DistanceSnapshotRecoveryContractStaticTest(unittest.TestCase):
         self.assertIn('["git", "archive", "--format=tar", commit]', source)
         self.assertIn('run(["git", "rev-parse", "HEAD^{tree}"])', source)
 
-    def test_runner_uses_pinned_local_images_and_no_pull(self) -> None:
+    def test_runner_uses_pinned_local_images_and_proven_host_network(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
         self.assertEqual(3, source.count("sha256:"))
         self.assertIn('["docker", "image", "inspect", image]', source)
         self.assertIn('"--pull=never"', source)
         self.assertNotIn('"pull"', source)
-        self.assertIn('"--internal"', source)
+        self.assertIn('["docker", "network", "create", network]', source)
+        self.assertNotIn('"--internal"', source)
+        self.assertIn('"127.0.0.1::5432"', source)
+        self.assertIn('"127.0.0.1::6379"', source)
+
+    def test_result_records_exact_sanitized_environment_topology(self) -> None:
+        source = RUNNER.read_text(encoding="utf-8")
+        self.assertIn('"postgis_image": POSTGIS_IMAGE', source)
+        self.assertIn('"flyway_image": FLYWAY_IMAGE', source)
+        self.assertIn('"redis_image": REDIS_IMAGE', source)
+        self.assertIn('"host_bindings_loopback_only": True', source)
+        self.assertIn('"docker_network_internal": False', source)
+        self.assertIn('"external_provider_used": False', source)
+        self.assertNotIn('"loopback_only":', source)
+        self.assertIn('"GMS_BASE_URL": "http://127.0.0.1:9"', source)
 
     def test_process_kill_occurs_during_reviewable_locked_insert(self) -> None:
         source = RUNNER.read_text(encoding="utf-8")
