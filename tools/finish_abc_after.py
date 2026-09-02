@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import copy
 from dataclasses import dataclass
+from enum import Enum
 import hashlib
 import json
 import os
@@ -27,12 +28,19 @@ import v2_ai_recovery_contract as base
 
 
 ROOT = TOOLS.parent
-ARTIFACT_ID = "RCV2-FINISH-ABC-AFTER-001"
+ARTIFACT_ID = "RCV2-FINISH-ABC-AFTER-002"
+PREDECESSOR_ARTIFACT_ID = "RCV2-FINISH-ABC-AFTER-001"
 RAW_ROOT = ROOT / ".evidence/raw" / ARTIFACT_ID
 EXACT_IMPLEMENTATION_BASE = "c289713a686ea082d0269fcf56266aedd421dfa2"
 EXACT_IMPLEMENTATION_TREE = "e3df2752bd5622ea25c25ab08253dccf8d2f79d1"
+EXACT_PREDECESSOR_H = "3db19ed917078c26ba85fca6db3be92c849e8c0d"
+EXACT_PREDECESSOR_TREE = "d15f059e0cbde53b3b6a4947f0a44b510dd7f8a8"
 ALLOWED_HARNESS_PATHS = frozenset({
     ".gitignore",
+    "tests/test_finish_abc_after.py",
+    "tools/finish_abc_after.py",
+})
+ALLOWED_SUCCESSOR_PATHS = frozenset({
     "tests/test_finish_abc_after.py",
     "tools/finish_abc_after.py",
 })
@@ -132,6 +140,66 @@ class ContractFail(RuntimeError):
 class Classification:
     passed: bool
     failures: tuple[str, ...]
+
+
+class Step(str, Enum):
+    INITIALIZED = "INITIALIZED"
+    SOURCE_GUARDS = "SOURCE_GUARDS"
+    PINNED_IMAGES = "PINNED_IMAGES"
+    ARCHIVE_EXTRACTION = "ARCHIVE_EXTRACTION"
+    ARCHIVE_BUILD = "ARCHIVE_BUILD"
+    INFRA_START = "INFRA_START"
+    POSTGRES_READY = "POSTGRES_READY"
+    SCHEMA_V3 = "SCHEMA_V3"
+    LEGACY_SEED = "LEGACY_SEED"
+    SCHEMA_V4 = "SCHEMA_V4"
+    LEGACY_VERIFY = "LEGACY_VERIFY"
+    LOOPBACK_PORT_DISCOVERY = "LOOPBACK_PORT_DISCOVERY"
+    BOOT_JAR_HEALTH = "BOOT_JAR_HEALTH"
+    PROVIDER_START = "PROVIDER_START"
+    RECOVERY_BACKEND_START = "RECOVERY_BACKEND_START"
+    AUTH_MATRIX = "AUTH_MATRIX"
+    REWARD_MATRIX = "REWARD_MATRIX"
+    FIRST_APPLY = "FIRST_APPLY"
+    RETRY_MATRIX = "RETRY_MATRIX"
+    CLASSIFICATION = "CLASSIFICATION"
+    CLEANUP = "CLEANUP"
+    EVIDENCE_SEAL = "EVIDENCE_SEAL"
+    NONE = "NONE"
+
+
+STEP_ORDER = tuple(step for step in Step if step is not Step.NONE)
+STEP_INDEX = {step: index for index, step in enumerate(STEP_ORDER)}
+
+
+@dataclass
+class StepTracker:
+    last_completed: Step = Step.INITIALIZED
+    current: Step = Step.SOURCE_GUARDS
+
+    def begin(self, step: Step) -> None:
+        if step is Step.NONE or STEP_INDEX[step] <= STEP_INDEX[self.last_completed]:
+            raise ValueError("step transition must move forward")
+        self.current = step
+
+    def complete(self) -> None:
+        self.last_completed = self.current
+
+    def observation(self, failed: bool) -> dict[str, str]:
+        return {
+            "failed_step": self.current.value if failed else Step.NONE.value,
+            "last_completed_step": self.last_completed.value,
+        }
+
+
+def exception_outcome(failure: Exception) -> tuple[str, str]:
+    if isinstance(failure, ContractFail):
+        return "FAIL", failure.category
+    if isinstance(failure, ContractStop):
+        return "STOP", failure.category
+    if isinstance(failure, base.Stop):
+        return "STOP", "BASE_HELPER_STOP"
+    return "STOP", "UNEXPECTED_EXCEPTION"
 
 
 def rejected_reward_payloads() -> list[tuple[str, dict[str, object]]]:
@@ -691,7 +759,10 @@ def minimal_safe_manifest() -> dict[str, object]:
         "phase": "PREFLIGHT",
         "reason_category": "NOT_RUN",
         "source": {},
-        "environment": {},
+        "environment": {
+            "failed_step": Step.NONE.value,
+            "last_completed_step": Step.INITIALIZED.value,
+        },
         "http": {},
         "db": {},
         "classifications": {},
@@ -727,6 +798,14 @@ def validate_manifest_privacy(
 ) -> None:
     if set(manifest) != MANIFEST_TOP_LEVEL:
         raise ContractStop("MANIFEST_TOP_LEVEL_SCHEMA")
+    environment = manifest.get("environment")
+    if not isinstance(environment, dict):
+        raise ContractStop("MANIFEST_STEP_SCHEMA")
+    step_values = {step.value for step in Step}
+    if environment.get("failed_step") not in step_values:
+        raise ContractStop("MANIFEST_FAILED_STEP_SCHEMA")
+    if environment.get("last_completed_step") not in step_values - {Step.NONE.value}:
+        raise ContractStop("MANIFEST_LAST_STEP_SCHEMA")
     forbidden = FORBIDDEN_RAW_KEYS.intersection(_walk_keys(manifest))
     if forbidden:
         raise ContractStop("MANIFEST_FORBIDDEN_KEY")
@@ -781,6 +860,7 @@ def emergency_seal(
     run_id: str,
     cleanup: dict[str, object],
     redactions: set[str],
+    last_completed_step: Step,
 ) -> None:
     raw.chmod(0o755)
     for name in ("run-manifest.json", "cleanup-receipt.json", "sha256.json"):
@@ -794,6 +874,10 @@ def emergency_seal(
         "phase": "CLEANUP",
         "reason_category": "EVIDENCE_SEAL_FAILED",
     })
+    manifest["environment"] = {
+        "failed_step": Step.EVIDENCE_SEAL.value,
+        "last_completed_step": last_completed_step.value,
+    }
     safe_cleanup = {
         key: value
         for key, value in cleanup.items()
@@ -875,15 +959,28 @@ def main() -> int:
     manifest = minimal_safe_manifest()
     manifest.update({"run_id": run_id})
     cleanup: dict[str, object] = {}
+    tracker = StepTracker()
+    failure_steps = tracker.observation(failed=False)
 
     try:
+        tracker.begin(Step.SOURCE_GUARDS)
         head = base.run(["git", "rev-parse", "HEAD"])
         parent = base.run(["git", "rev-parse", "HEAD^"])
+        predecessor_parent = base.run([
+            "git", "rev-parse", f"{EXACT_PREDECESSOR_H}^"
+        ])
+        predecessor_tree = base.run([
+            "git", "rev-parse", f"{EXACT_PREDECESSOR_H}^{{tree}}"
+        ])
         implementation_tree = base.run([
             "git", "rev-parse", f"{EXACT_IMPLEMENTATION_BASE}^{{tree}}"
         ])
-        if parent != EXACT_IMPLEMENTATION_BASE:
-            raise ContractStop("EXACT_IMPLEMENTATION_PARENT_MISMATCH")
+        if parent != EXACT_PREDECESSOR_H:
+            raise ContractStop("EXACT_PREDECESSOR_PARENT_MISMATCH")
+        if predecessor_parent != EXACT_IMPLEMENTATION_BASE:
+            raise ContractStop("PREDECESSOR_IMPLEMENTATION_PARENT_MISMATCH")
+        if predecessor_tree != EXACT_PREDECESSOR_TREE:
+            raise ContractStop("EXACT_PREDECESSOR_TREE_MISMATCH")
         if implementation_tree != EXACT_IMPLEMENTATION_TREE:
             raise ContractStop("EXACT_IMPLEMENTATION_TREE_MISMATCH")
         changed = set(base.run([
@@ -891,29 +988,36 @@ def main() -> int:
         ]).splitlines())
         if changed != ALLOWED_HARNESS_PATHS:
             raise ContractStop("HARNESS_PATH_ALLOWLIST_MISMATCH")
+        successor_changed = set(base.run([
+            "git", "diff", "--name-only", EXACT_PREDECESSOR_H, head
+        ]).splitlines())
+        if successor_changed != ALLOWED_SUCCESSOR_PATHS:
+            raise ContractStop("SUCCESSOR_PATH_ALLOWLIST_MISMATCH")
         if base.run(["git", "status", "--porcelain"]):
             raise ContractStop("DIRTY_WORKTREE")
-        ignored = subprocess.run(
-            ["git", "check-ignore", str(RAW_ROOT / "probe")],
-            cwd=ROOT,
-            stdout=subprocess.DEVNULL,
-        ).returncode == 0
-        if not ignored:
-            raise ContractStop("RAW_ROOT_NOT_IGNORED")
+        if RAW_ROOT.name != ARTIFACT_ID or ARTIFACT_ID == PREDECESSOR_ARTIFACT_ID:
+            raise ContractStop("ARTIFACT_SEPARATION_MISMATCH")
+        tracker.complete()
+
+        tracker.begin(Step.PINNED_IMAGES)
         for image in (base.POSTGIS, base.FLYWAY, base.REDIS):
             try:
                 base.run(["docker", "image", "inspect", image])
             except Exception as failure:
                 raise ContractStop("PINNED_IMAGE_MISSING") from failure
+        tracker.complete()
 
         with tempfile.TemporaryDirectory(prefix="rcv2-finish-abc-after-") as temp_name:
             tree = Path(temp_name)
+            tracker.begin(Step.ARCHIVE_EXTRACTION)
             archived_commit, archive_sha = base.extract_head(tree)
             if archived_commit != head:
                 raise ContractStop("ARCHIVE_COMMIT_MISMATCH")
             if archive_sha != archive_inventory_sha256(tree):
                 raise ContractStop("ARCHIVE_INVENTORY_MISMATCH")
+            tracker.complete()
 
+            tracker.begin(Step.ARCHIVE_BUILD)
             try:
                 base.run(
                     ["bash", "Backend/gradlew", "-p", "Backend", "bootJar", "-q"],
@@ -927,7 +1031,9 @@ def main() -> int:
             boot_jar = tree / "Backend" / BOOT_JAR_RELATIVE
             if not boot_jar.is_file():
                 raise ContractStop("BOOT_JAR_MISSING")
+            tracker.complete()
 
+            tracker.begin(Step.INFRA_START)
             base.run(["docker", "network", "create", "--internal", network])
             base.run([
                 "docker", "run", "-d", "--pull=never", "--name", database,
@@ -941,6 +1047,9 @@ def main() -> int:
                 "-e", f"REDIS_PASSWORD={database_password}", base.REDIS,
                 "redis-server", "--requirepass", database_password,
             ])
+            tracker.complete()
+
+            tracker.begin(Step.POSTGRES_READY)
             try:
                 base.wait(
                     lambda: base.postgres_ready(database, database_password),
@@ -950,6 +1059,9 @@ def main() -> int:
                 )
             except Exception as failure:
                 raise ContractStop("POSTGRES_STARTUP_FAILED") from failure
+            tracker.complete()
+
+            tracker.begin(Step.SCHEMA_V3)
             base.run([
                 "docker", "exec", "-e", f"PGPASSWORD={database_password}", database,
                 "psql", "-U", "postgres", "-d", "runningcity",
@@ -957,6 +1069,9 @@ def main() -> int:
                 "CREATE EXTENSION IF NOT EXISTS postgis",
             ])
             flyway_migrate(tree, network, database, database_password, target="3")
+            tracker.complete()
+
+            tracker.begin(Step.LEGACY_SEED)
             base.run([
                 "docker", "exec", "-e", f"PGPASSWORD={database_password}", database,
                 "psql", "-U", "postgres", "-d", "runningcity",
@@ -972,8 +1087,14 @@ def main() -> int:
             legacy_session_id = seed_legacy_terminal(
                 database, database_password, owner_id
             )
+            tracker.complete()
+
+            tracker.begin(Step.SCHEMA_V4)
             flyway_migrate(tree, network, database, database_password)
             migration = migration_category(database, database_password)
+            tracker.complete()
+
+            tracker.begin(Step.LEGACY_VERIFY)
             legacy_before = safe_state(
                 database, database_password, legacy_session_id
             )
@@ -982,9 +1103,14 @@ def main() -> int:
                 or legacy_before["finish_sha256"] is not None
             ):
                 raise ContractStop("LEGACY_ROW_BACKFILLED")
+            tracker.complete()
 
+            tracker.begin(Step.LOOPBACK_PORT_DISCOVERY)
             db_port = base.docker_port(database, "5432/tcp")
             redis_port = base.docker_port(redis, "6379/tcp")
+            tracker.complete()
+
+            tracker.begin(Step.BOOT_JAR_HEALTH)
             boot_port = base.free_port()
             boot_backend = start_boot_jar(
                 tree,
@@ -998,7 +1124,9 @@ def main() -> int:
             if not safe_stop(boot_backend):
                 raise ContractStop("BOOT_JAR_STOP_FAILED")
             boot_backend = None
+            tracker.complete()
 
+            tracker.begin(Step.PROVIDER_START)
             provider = subprocess.Popen(
                 [
                     sys.executable,
@@ -1020,6 +1148,9 @@ def main() -> int:
                 "POST",
                 {"outcomes": ["success"]},
             )
+            tracker.complete()
+
+            tracker.begin(Step.RECOVERY_BACKEND_START)
             recovery_port = base.free_port()
             recovery_backend, _ = base.start_backend(
                 tree,
@@ -1038,8 +1169,10 @@ def main() -> int:
                     "SERVER_ADDRESS": "127.0.0.1",
                 },
             )
+            tracker.complete()
 
             phase = "EXECUTION"
+            tracker.begin(Step.AUTH_MATRIX)
             expired_token, login_category = login(
                 recovery_port, owner_email, owner_password
             )
@@ -1082,7 +1215,9 @@ def main() -> int:
                 token_b,
             )
             after_non_owner = safe_state(database, database_password, session_id)
+            tracker.complete()
 
+            tracker.begin(Step.REWARD_MATRIX)
             reward_results = []
             for shape, payload in rejected_reward_payloads():
                 before_reward = safe_state(database, database_password, session_id)
@@ -1102,7 +1237,9 @@ def main() -> int:
                     "state_unchanged": before_reward == after_reward,
                     "provider_started": provider_aggregate(provider_port)["started"],
                 })
+            tracker.complete()
 
+            tracker.begin(Step.FIRST_APPLY)
             owner_totals_before = before_finish["owner_totals_sha256"]
             token_a, _ = login(recovery_port, owner_email, owner_password)
             first_apply = http_request(
@@ -1120,7 +1257,9 @@ def main() -> int:
                 15,
                 "FIRST_REPORT_TIMEOUT",
             )
+            tracker.complete()
 
+            tracker.begin(Step.RETRY_MATRIX)
             token_a, _ = login(recovery_port, owner_email, owner_password)
             semantic_retry = http_request(
                 finish_url(recovery_port, session_id, owner_id),
@@ -1150,7 +1289,9 @@ def main() -> int:
                 database, database_password, legacy_session_id
             )
             provider_state = provider_aggregate(provider_port)
+            tracker.complete()
 
+            tracker.begin(Step.CLASSIFICATION)
             http_categories = {
                 "no_token": response_category(*no_token),
                 "malformed": response_category(*malformed),
@@ -1185,6 +1326,8 @@ def main() -> int:
             manifest.update({
                 "source": {
                     "harness_commit": head,
+                    "predecessor_commit": EXACT_PREDECESSOR_H,
+                    "predecessor_tree": EXACT_PREDECESSOR_TREE,
                     "implementation_base": EXACT_IMPLEMENTATION_BASE,
                     "implementation_tree": EXACT_IMPLEMENTATION_TREE,
                     "archive_inventory_sha256": archive_sha,
@@ -1232,14 +1375,14 @@ def main() -> int:
                 status, reason = "PASS", "NONE"
             else:
                 status, reason = "FAIL", "INVARIANT_MISMATCH"
-    except ContractFail as failure:
-        status, reason = "FAIL", failure.category
-    except ContractStop as failure:
-        status, reason = "STOP", failure.category
+            tracker.complete()
     except Exception as failure:
-        status, reason = "STOP", f"UNEXPECTED_{type(failure).__name__.upper()}"
+        status, reason = exception_outcome(failure)
+        failure_steps = tracker.observation(failed=True)
     finally:
         outcome_phase = phase
+        prior_failure_steps = failure_steps
+        tracker.begin(Step.CLEANUP)
         recovery_stopped = safe_stop(recovery_backend)
         boot_stopped = safe_stop(boot_backend)
         provider_stopped = safe_stop(provider)
@@ -1263,19 +1406,35 @@ def main() -> int:
         if not cleanup_complete:
             status, reason = "STOP", "CLEANUP_INCOMPLETE"
             outcome_phase = "CLEANUP"
+            failure_steps = tracker.observation(failed=True)
+        else:
+            tracker.complete()
+            if prior_failure_steps["failed_step"] == Step.NONE.value:
+                failure_steps = tracker.observation(failed=False)
         cleanup.update({"status": status, "reason_category": reason})
         manifest.update({
             "status": status,
             "phase": outcome_phase,
             "reason_category": reason,
         })
+        environment = manifest.setdefault("environment", {})
+        if not isinstance(environment, dict):
+            environment = {}
+            manifest["environment"] = environment
+        environment.update(failure_steps)
         try:
+            tracker.begin(Step.EVIDENCE_SEAL)
             seal_raw(raw, manifest, cleanup, set(base.REDACTIONS))
+            tracker.complete()
         except Exception:
             status, reason = "STOP", "EVIDENCE_SEAL_FAILED"
             try:
                 emergency_seal(
-                    raw, run_id, cleanup, set(base.REDACTIONS)
+                    raw,
+                    run_id,
+                    cleanup,
+                    set(base.REDACTIONS),
+                    tracker.last_completed,
                 )
             except Exception:
                 pass

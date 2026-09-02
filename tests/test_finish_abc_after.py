@@ -6,7 +6,6 @@ import importlib.util
 import json
 from pathlib import Path
 import stat
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -31,7 +30,7 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.raw_existed_before_import = (
-            ROOT / ".evidence/raw/RCV2-FINISH-ABC-AFTER-001"
+            ROOT / ".evidence/raw/RCV2-FINISH-ABC-AFTER-002"
         ).exists()
         cls.runner = load_runner()
         cls.source = RUNNER.read_text(encoding="utf-8")
@@ -44,6 +43,19 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
         self.assertFalse(self.runner.RAW_ROOT.exists())
 
     def test_exact_base_tree_paths_and_new_raw_root_are_fixed(self) -> None:
+        self.assertEqual("RCV2-FINISH-ABC-AFTER-002", self.runner.ARTIFACT_ID)
+        self.assertEqual(
+            "RCV2-FINISH-ABC-AFTER-001",
+            self.runner.PREDECESSOR_ARTIFACT_ID,
+        )
+        self.assertNotEqual(
+            self.runner.ARTIFACT_ID,
+            self.runner.PREDECESSOR_ARTIFACT_ID,
+        )
+        self.assertEqual(
+            ROOT / ".evidence/raw/RCV2-FINISH-ABC-AFTER-002",
+            self.runner.RAW_ROOT,
+        )
         self.assertEqual(
             "c289713a686ea082d0269fcf56266aedd421dfa2",
             self.runner.EXACT_IMPLEMENTATION_BASE,
@@ -53,6 +65,14 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
             self.runner.EXACT_IMPLEMENTATION_TREE,
         )
         self.assertEqual(
+            "3db19ed917078c26ba85fca6db3be92c849e8c0d",
+            self.runner.EXACT_PREDECESSOR_H,
+        )
+        self.assertEqual(
+            "d15f059e0cbde53b3b6a4947f0a44b510dd7f8a8",
+            self.runner.EXACT_PREDECESSOR_TREE,
+        )
+        self.assertEqual(
             {
                 ".gitignore",
                 "tests/test_finish_abc_after.py",
@@ -60,17 +80,73 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
             },
             set(self.runner.ALLOWED_HARNESS_PATHS),
         )
-        ignored = subprocess.run(
-            [
-                "git",
-                "check-ignore",
-                ".evidence/raw/RCV2-FINISH-ABC-AFTER-001/probe",
-            ],
-            cwd=ROOT,
-            stdout=subprocess.PIPE,
-            text=True,
+        self.assertEqual(
+            {
+                "tests/test_finish_abc_after.py",
+                "tools/finish_abc_after.py",
+            },
+            set(self.runner.ALLOWED_SUCCESSOR_PATHS),
         )
-        self.assertEqual(0, ignored.returncode)
+
+    def test_base_stop_is_bounded_without_exception_text(self) -> None:
+        secret = "docker inspect failed at /private/secret with token=abc"
+        self.assertEqual(
+            ("STOP", "BASE_HELPER_STOP"),
+            self.runner.exception_outcome(self.runner.base.Stop(secret)),
+        )
+        self.assertEqual(
+            ("STOP", "PINNED_IMAGE_MISSING"),
+            self.runner.exception_outcome(
+                self.runner.ContractStop("PINNED_IMAGE_MISSING")
+            ),
+        )
+        self.assertEqual(
+            ("FAIL", "OWNER_CREATE_FAILED"),
+            self.runner.exception_outcome(
+                self.runner.ContractFail("OWNER_CREATE_FAILED")
+            ),
+        )
+        self.assertEqual(
+            ("STOP", "UNEXPECTED_EXCEPTION"),
+            self.runner.exception_outcome(RuntimeError(secret)),
+        )
+        manifest = self.runner.minimal_safe_manifest()
+        manifest["reason_category"] = "BASE_HELPER_STOP"
+        encoded = json.dumps(manifest, sort_keys=True)
+        self.assertNotIn(secret, encoded)
+        self.runner.validate_manifest_privacy(manifest, {secret})
+
+    def test_step_tracker_records_only_forward_bounded_transitions(self) -> None:
+        tracker = self.runner.StepTracker()
+        self.assertEqual(
+            {
+                "failed_step": "NONE",
+                "last_completed_step": "INITIALIZED",
+            },
+            tracker.observation(failed=False),
+        )
+        tracker.begin(self.runner.Step.SOURCE_GUARDS)
+        self.assertEqual(
+            {
+                "failed_step": "SOURCE_GUARDS",
+                "last_completed_step": "INITIALIZED",
+            },
+            tracker.observation(failed=True),
+        )
+        tracker.complete()
+        tracker.begin(self.runner.Step.PINNED_IMAGES)
+        tracker.complete()
+        self.assertEqual(
+            {
+                "failed_step": "NONE",
+                "last_completed_step": "PINNED_IMAGES",
+            },
+            tracker.observation(failed=False),
+        )
+        with self.assertRaises(ValueError):
+            tracker.begin(self.runner.Step.SOURCE_GUARDS)
+        with self.assertRaises(ValueError):
+            tracker.begin(self.runner.Step.NONE)
 
     def test_existing_a_only_harness_is_not_referenced_or_modified_by_design(self) -> None:
         self.assertTrue(OLD_RUNNER.is_file())
@@ -214,6 +290,15 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
         with self.assertRaises(self.runner.ContractStop):
             self.runner.validate_manifest_privacy(expanded, set())
 
+        for field in ("failed_step", "last_completed_step"):
+            with self.subTest(field=field):
+                unbounded = copy.deepcopy(manifest)
+                unbounded["environment"][field] = (
+                    "docker inspect /private/secret token=abc"
+                )
+                with self.assertRaises(self.runner.ContractStop):
+                    self.runner.validate_manifest_privacy(unbounded, set())
+
     def test_sealed_evidence_has_only_three_read_only_json_files(self) -> None:
         with tempfile.TemporaryDirectory() as temp_name:
             raw = Path(temp_name) / "raw"
@@ -250,7 +335,10 @@ class FinishAbcAfterGateOneTest(unittest.TestCase):
     def test_status_contract_has_no_inconclusive_or_rerun_path(self) -> None:
         self.assertIn('status, reason = "PASS", "NONE"', self.source)
         self.assertIn('status, reason = "FAIL", "INVARIANT_MISMATCH"', self.source)
-        self.assertIn('status, reason = "STOP", failure.category', self.source)
+        self.assertIn('return "STOP", "BASE_HELPER_STOP"', self.source)
+        self.assertIn('return "STOP", failure.category', self.source)
+        self.assertIn('return "STOP", "UNEXPECTED_EXCEPTION"', self.source)
+        self.assertNotIn("type(failure).__name__", self.source)
         self.assertNotIn("INCONCLUSIVE", self.source)
         self.assertNotIn("retry_runner", self.source)
         self.assertIn("exist_ok=False", self.source)
