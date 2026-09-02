@@ -23,6 +23,8 @@ public enum RunResponseCode implements BaseResponseCode {
     GPS_COORD_OUT_OF_RANGE   (HttpStatus.BAD_REQUEST,         "RUN_4007", "위도/경도 값이 허용 범위를 벗어났습니다."),
     JSON_SERIALIZATION_FAILED(HttpStatus.BAD_REQUEST,         "RUN_4008", "요청 본문 직렬화(JSON) 실패가 발생했습니다."),
     CLIENT_REWARDS_NOT_ALLOWED(HttpStatus.BAD_REQUEST,        "RUN_4009", "클라이언트 보상 입력은 허용되지 않습니다."),
+    RECORD_SEQ_DUPLICATE     (HttpStatus.BAD_REQUEST,         "RUN_4010", "cadence/heartRate records.seq 중복은 허용되지 않습니다."),
+    INVALID_DECIMAL_VALUE    (HttpStatus.BAD_REQUEST,         "RUN_4011", "유한하지 않은 숫자 값은 허용되지 않습니다."),
 
     // 5xx (서버 오류)
     ROUTE_BUILD_FAILED       (HttpStatus.INTERNAL_SERVER_ERROR,"RUN_5001", "경로 생성 중 오류가 발생했습니다.");
