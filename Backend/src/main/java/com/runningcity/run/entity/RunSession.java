@@ -41,6 +41,12 @@ public class RunSession {
     @Column(name = "end_time")
     private Instant endTime;
 
+    @Column(name = "finish_payload_schema_version")
+    private Short finishPayloadSchemaVersion;
+
+    @Column(name = "finish_payload_sha256", length = 64)
+    private String finishPayloadSha256;
+
     // summary (읽기용 필드들)
     @Column(name = "total_steps")     private Integer totalSteps;
     @Column(name = "total_distance")  private Double totalDistance;
