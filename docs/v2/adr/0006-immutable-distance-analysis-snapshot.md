@@ -112,11 +112,14 @@ forbidden because it would violate snapshot immutability.
 ### Transaction boundary
 
 The phone finish transaction remains the owner of terminal session, GPS, route,
-and existing completion-job persistence. Only a `FIRST_APPLIED` completion
-publishes the snapshot request. The materializer runs after that transaction
-commits and uses its own transaction, so it observes the committed route and
-cannot roll back or alter the successful finish response. Identical retries,
-conflicting retries, Entry flows, and watch flows do not publish a new request.
+and existing completion-job persistence. Only the phone finish endpoint's
+`FIRST_APPLIED` branch invokes the snapshot port. The materializer runs after
+that transaction commits and uses its own transaction, so it observes the
+committed route and cannot roll back or alter the successful finish response.
+An Entry session finalized through that endpoint reaches the port but fails
+closed in the eligibility projection and persists no snapshot. Watch upload
+does not invoke the port. Identical and conflicting finish retries do not reach
+the `FIRST_APPLIED` branch and therefore do not invoke it.
 
 The after-commit adapter catches snapshot failures at a bounded error-code
 boundary and must not log GPS, route values, payload digests, exception bodies,
