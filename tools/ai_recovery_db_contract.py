@@ -134,7 +134,7 @@ def main() -> int:
             FROM users WHERE email = 'finish-v4-adoption@example.invalid';
             """,
         ])
-        migrate(network, database, password)
+        migrate(network, database, password, target="5")
         adoption = run([
             "docker", "exec", "-e", f"PGPASSWORD={password}", database,
             "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", """
@@ -150,6 +150,27 @@ def main() -> int:
         ])
         if adoption != "t":
             raise ContractFailure("V4 adoption changed legacy run_session rows")
+        run([
+            "docker", "exec", "-e", f"PGPASSWORD={password}", database,
+            "psql", "-U", "postgres", "-d", "runningcity",
+            "-v", "ON_ERROR_STOP=1", "-c", """
+            WITH owner AS (
+              INSERT INTO users (email)
+              VALUES ('snapshot-pre-activation@example.invalid')
+              RETURNING user_id
+            )
+            INSERT INTO run_session (
+              user_id, type, device_type, start_time, end_time,
+              finish_payload_schema_version, finish_payload_sha256
+            )
+            SELECT user_id, 'NORMAL', 'PHONE',
+                   CURRENT_TIMESTAMP - INTERVAL '1 minute', CURRENT_TIMESTAMP,
+                   1, repeat('7', 64)
+            FROM owner;
+            SELECT pg_sleep(0.01);
+            """,
+        ])
+        migrate(network, database, password)
         port = run(["docker", "port", database, "5432/tcp"]).rsplit(":", 1)[1]
         test_env = os.environ.copy()
         test_env.update({
@@ -177,6 +198,8 @@ def main() -> int:
             "com.runningcity.run.analysis.distance.DistanceSnapshotMaterializerDatabaseTest",
             "--tests",
             "com.runningcity.run.analysis.distance.DistanceSnapshotActivationSchemaDatabaseTest",
+            "--tests",
+            "com.runningcity.run.analysis.distance.DistanceSnapshotReconcilerDatabaseTest",
         ], env=test_env)
         if "BUILD SUCCESSFUL" not in output:
             raise ContractFailure("Gradle did not report success")

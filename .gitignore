@@ -4,6 +4,7 @@
 /.evidence/raw/RCV2-FINISH-ABC-AFTER-001/
 /.evidence/raw/RCV2-FINISH-ABC-AFTER-002/
 /.evidence/raw/RCV2-FINISH-ABC-AFTER-003/
+/.evidence/raw/RCV2-DISTANCE-SNAPSHOT-RECOVERY-001/
 
 # docker / deploy
 /deploy/secrets

@@ -40,7 +40,8 @@ class DistanceSnapshotMaterializationContractTest(unittest.TestCase):
         self.assertIn("canonicalizer.canonicalize", source)
         self.assertIn("hasSamePayload", source)
         self.assertIn("CONFLICT_PAYLOAD_MISMATCH", source)
-        self.assertIn("Propagation.REQUIRES_NEW", source)
+        self.assertIn("Propagation.REQUIRED", source)
+        self.assertNotIn("Propagation.REQUIRES_NEW", source)
 
     def test_only_first_applied_requests_snapshot(self) -> None:
         source = CONTROLLER.read_text(encoding="utf-8")
