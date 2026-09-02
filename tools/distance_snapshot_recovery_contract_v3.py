@@ -21,7 +21,7 @@ import uuid
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT = "RCV2-DISTANCE-SNAPSHOT-RECOVERY-002"
+CONTRACT = "RCV2-DISTANCE-SNAPSHOT-RECOVERY-003"
 RAW_ROOT = ROOT / f".evidence/raw/{CONTRACT}"
 POSTGIS_IMAGE = (
     "postgis/postgis@"
@@ -419,7 +419,7 @@ def write_and_seal_evidence(
 
 def run_one_shot() -> int:
     if RAW_ROOT.exists():
-        print("Distance snapshot recovery contract: REFUSED (RAW_002_ROOT_EXISTS)")
+        print("Distance snapshot recovery contract: REFUSED (RAW_003_ROOT_EXISTS)")
         return 2
 
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:8]
@@ -571,21 +571,28 @@ def run_one_shot() -> int:
             raise ContractFailure("EXACT_JVM_KILL_NOT_CONFIRMED")
         result["exact_sigkill_confirmed"] = True
         phase = "EXACT_JVM_SIGKILL_CONFIRMED"
+        blocker_terminated = psql(database, password, """
+            SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+            WHERE application_name = 'rcv2-distance-recovery-blocker'
+        """)
+        if blocker_terminated != "t":
+            raise ContractFailure("BLOCKER_DB_BACKEND_NOT_TERMINATED")
+        try:
+            blocker.wait(timeout=10)
+        except subprocess.TimeoutExpired as failure:
+            raise ContractFailure("BLOCKER_PROCESS_NOT_REAPED") from failure
+        phase = "BLOCKER_RELEASED_AND_REAPED"
+
         wait(
             lambda: int(psql(database, password, """
                 SELECT count(*) FROM pg_stat_activity
                 WHERE application_name = 'rcv2-distance-recovery-worker-1'
             """)),
             lambda count: count == 0,
-            10,
-            "KILLED_WORKER_DB_SESSION_REMAINED",
+            30,
+            "KILLED_WORKER_DB_SESSION_REMAINED_AFTER_BLOCKER_RELEASE",
         )
-        psql(database, password, """
-            SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-            WHERE application_name = 'rcv2-distance-recovery-blocker'
-        """)
-        blocker.wait(timeout=10)
-        phase = "KILLED_TRANSACTION_ROLLED_BACK"
+        phase = "KILLED_WORKER_DB_SESSION_DISAPPEARED"
 
         source_after_kill = int(psql(database, password, f"""
             SELECT count(*) FROM run_session
@@ -599,7 +606,7 @@ def run_one_shot() -> int:
         """))
         if source_after_kill != 1 or snapshots_after_kill != 0:
             raise ContractFailure("ROLLBACK_DID_NOT_PRESERVE_DISCOVERABLE_SOURCE")
-        phase = "DISCOVERABLE_SOURCE_CONFIRMED"
+        phase = "KILLED_TRANSACTION_ROLLBACK_AND_ZERO_SNAPSHOT_CONFIRMED"
 
         backend2, backend2_port = spawn_backend(
             tree, boot_jar, database_port, redis_port, password, jwt_secret,
@@ -683,7 +690,7 @@ def run_one_shot() -> int:
 
 def run_startup_smoke() -> int:
     if RAW_ROOT.exists():
-        print("Production boot-jar startup smoke: REFUSED (RAW_002_ROOT_EXISTS)")
+        print("Production boot-jar startup smoke: REFUSED (RAW_003_ROOT_EXISTS)")
         return 2
     password = secrets.token_urlsafe(24)
     jwt_secret = base64.b64encode(secrets.token_bytes(32)).decode()
@@ -772,7 +779,7 @@ def run_startup_smoke() -> int:
         return 1
     print(
         "Production boot-jar startup smoke: PASS "
-        f"commit={commit} bootJarSha256={boot_jar_sha256} cleanup=true raw002=false"
+        f"commit={commit} bootJarSha256={boot_jar_sha256} cleanup=true raw003=false"
     )
     return 0
 
@@ -781,7 +788,7 @@ def main() -> int:
     if sys.argv[1:] == ["--startup-smoke"]:
         return run_startup_smoke()
     if sys.argv[1:]:
-        print("Usage: distance_snapshot_recovery_contract_v2.py [--startup-smoke]")
+        print("Usage: distance_snapshot_recovery_contract_v3.py [--startup-smoke]")
         return 2
     return run_one_shot()
 
