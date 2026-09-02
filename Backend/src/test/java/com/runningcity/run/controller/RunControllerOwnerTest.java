@@ -4,6 +4,7 @@ import com.runningcity.auth.security.CurrentUser;
 import com.runningcity.global.exception.BaseException;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.service.AiGenerationModeRouter;
+import com.runningcity.run.analysis.distance.DistanceSnapshotRequestPort;
 import com.runningcity.run.dto.CreateSessionRequest;
 import com.runningcity.run.dto.CreateSessionResponse;
 import com.runningcity.run.dto.FinishRequest;
@@ -47,9 +48,10 @@ class RunControllerOwnerTest {
     void authenticatedSubjectIsTheOnlyUserPassedToFinishFlow() {
         RunService service = mock(RunService.class);
         AiGenerationModeRouter router = mock(AiGenerationModeRouter.class);
+        DistanceSnapshotRequestPort snapshotPort = mock(DistanceSnapshotRequestPort.class);
         CurrentUser currentUser = mock(CurrentUser.class);
         when(currentUser.requireUserId()).thenReturn(7L);
-        RunController controller = new RunController(service, router, currentUser);
+        RunController controller = new RunController(service, router, currentUser, snapshotPort);
         FinishRequest request = new FinishRequest();
         when(service.finishSession(7L, 11L, request))
                 .thenReturn(RunService.FinishSessionOutcome.FIRST_APPLIED);
@@ -57,6 +59,7 @@ class RunControllerOwnerTest {
         controller.finish(11L, request, 7L);
 
         verify(service).finishSession(7L, 11L, request);
+        verify(snapshotPort).afterFirstAppliedPhoneFinish(11L);
         verify(router).afterPhoneCompletion(7L, 11L, request);
     }
 
@@ -64,15 +67,17 @@ class RunControllerOwnerTest {
     void idempotentRetryReturnsSuccessWithoutRouterInvocation() {
         RunService service = mock(RunService.class);
         AiGenerationModeRouter router = mock(AiGenerationModeRouter.class);
+        DistanceSnapshotRequestPort snapshotPort = mock(DistanceSnapshotRequestPort.class);
         CurrentUser currentUser = mock(CurrentUser.class);
         when(currentUser.requireUserId()).thenReturn(7L);
-        RunController controller = new RunController(service, router, currentUser);
+        RunController controller = new RunController(service, router, currentUser, snapshotPort);
         FinishRequest request = new FinishRequest();
         when(service.finishSession(7L, 11L, request))
                 .thenReturn(RunService.FinishSessionOutcome.IDEMPOTENT_RETRY);
 
         controller.finish(11L, request, 7L);
 
+        verify(snapshotPort, never()).afterFirstAppliedPhoneFinish(anyLong());
         verify(router, never()).afterPhoneCompletion(anyLong(), anyLong(), any());
     }
 
