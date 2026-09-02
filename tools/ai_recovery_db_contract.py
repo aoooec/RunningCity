@@ -61,6 +61,29 @@ def wait_for_postgres(container: str, password: str) -> None:
     raise ContractFailure("postgres readiness timeout")
 
 
+def migrate(
+    network: str,
+    database: str,
+    password: str,
+    *,
+    target: str | None = None,
+) -> None:
+    args = [
+        "docker", "run", "--rm", "--pull=never", "--network", network,
+        "-v", f"{ROOT / 'Backend/src/main/resources/db/migration'}:/flyway/sql:ro",
+        "-v", f"{ROOT / 'deploy/db/flyway/flyway.conf'}:/flyway/conf/rcv2.conf:ro",
+        FLYWAY_IMAGE,
+        "-configFiles=/flyway/conf/rcv2.conf",
+        "-connectRetries=10", "-connectRetriesInterval=1",
+        f"-url=jdbc:postgresql://{database}:5432/runningcity",
+        "-user=postgres", f"-password={password}",
+    ]
+    if target is not None:
+        args.append(f"-target={target}")
+    args.append("migrate")
+    run(args)
+
+
 def main() -> int:
     nonce = uuid.uuid4().hex[:12]
     network = f"rcv2-ai-net-{nonce}"
@@ -90,16 +113,43 @@ def main() -> int:
             "-v", "ON_ERROR_STOP=1", "-c",
             "CREATE EXTENSION IF NOT EXISTS postgis",
         ])
+        migrate(network, database, password, target="3")
         run([
-            "docker", "run", "--rm", "--pull=never", "--network", network,
-            "-v", f"{ROOT / 'Backend/src/main/resources/db/migration'}:/flyway/sql:ro",
-            "-v", f"{ROOT / 'deploy/db/flyway/flyway.conf'}:/flyway/conf/rcv2.conf:ro",
-            FLYWAY_IMAGE,
-            "-configFiles=/flyway/conf/rcv2.conf",
-            "-connectRetries=10", "-connectRetriesInterval=1",
-            f"-url=jdbc:postgresql://{database}:5432/runningcity",
-            "-user=postgres", f"-password={password}", "migrate",
+            "docker", "exec", "-e", f"PGPASSWORD={password}", database,
+            "psql", "-U", "postgres", "-d", "runningcity",
+            "-v", "ON_ERROR_STOP=1", "-c", """
+            WITH owner AS (
+              INSERT INTO users (email)
+              VALUES ('finish-v4-adoption@example.invalid')
+              RETURNING user_id
+            )
+            INSERT INTO run_session (
+              user_id, type, device_type, start_time, end_time, total_distance
+            )
+            SELECT user_id, 'NORMAL', 'PHONE',
+                   CURRENT_TIMESTAMP - INTERVAL '1 minute', CURRENT_TIMESTAMP, 1000
+            FROM owner;
+            INSERT INTO run_session (user_id, type, device_type)
+            SELECT user_id, 'NORMAL', 'PHONE'
+            FROM users WHERE email = 'finish-v4-adoption@example.invalid';
+            """,
         ])
+        migrate(network, database, password)
+        adoption = run([
+            "docker", "exec", "-e", f"PGPASSWORD={password}", database,
+            "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", """
+            SELECT count(*) = 2
+                   AND bool_and(finish_payload_schema_version IS NULL)
+                   AND bool_and(finish_payload_sha256 IS NULL)
+            FROM run_session
+            WHERE user_id = (
+              SELECT user_id FROM users
+              WHERE email = 'finish-v4-adoption@example.invalid'
+            )
+            """,
+        ])
+        if adoption != "t":
+            raise ContractFailure("V4 adoption changed legacy run_session rows")
         port = run(["docker", "port", database, "5432/tcp"]).rsplit(":", 1)[1]
         test_env = os.environ.copy()
         test_env.update({
@@ -119,6 +169,8 @@ def main() -> int:
             "com.runningcity.report.job.service.AiJobQueryServiceTest",
             "--tests",
             "com.runningcity.run.service.RunRewardFailClosedDatabaseTest",
+            "--tests",
+            "com.runningcity.run.service.RunFinishTerminalIdempotencyDatabaseTest",
         ], env=test_env)
         if "BUILD SUCCESSFUL" not in output:
             raise ContractFailure("Gradle did not report success")
