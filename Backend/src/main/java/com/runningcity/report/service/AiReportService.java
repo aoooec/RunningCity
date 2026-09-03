@@ -51,7 +51,7 @@ public class AiReportService {
         try {
             generateAndSave(userId, sessionId, req);
         } catch (Exception e) {
-            log.error("[AI REPORT] 비동기 생성 실패. userId={}, sessionId={}", userId, sessionId, e);
+            log.error("event=ai_report_async_failed errorCode=REPORT_GENERATION_FAILED");
         }
     }
 
@@ -114,12 +114,12 @@ public class AiReportService {
         try {
             content = aiClient.chat(MODEL, SYSTEM_PROMPT, userPrompt);
         } catch (Exception e) {
-            log.error("[AI REPORT] OpenAI 호출 실패. userId={}, sessionId={}", userId, sessionId, e);
+            log.error("event=ai_report_generation_failed errorCode=PROVIDER_CALL_FAILED");
             return;
         }
 
         if (content == null || content.isBlank()) {
-            log.warn("[AI REPORT] 빈 응답. userId={}, sessionId={}", userId, sessionId);
+            log.warn("event=ai_report_response_invalid errorCode=BLANK_RESPONSE");
             return;
         }
 
@@ -176,12 +176,12 @@ public class AiReportService {
         try {
             content = aiClient.chat(MODEL, SYSTEM_PROMPT, userPrompt);
         } catch (Exception e) {
-            log.error("[AI REPORT] 재생성 실패. userId={}, sessionId={}", userId, sessionId, e);
+            log.error("event=ai_report_regeneration_failed errorCode=PROVIDER_CALL_FAILED");
             return null;
         }
 
         if (content == null || content.isBlank()) {
-            log.warn("[AI REPORT] 재생성 응답이 비어있음. userId={}, sessionId={}", userId, sessionId);
+            log.warn("event=ai_report_regeneration_response_invalid errorCode=BLANK_RESPONSE");
             return null;
         }
 
