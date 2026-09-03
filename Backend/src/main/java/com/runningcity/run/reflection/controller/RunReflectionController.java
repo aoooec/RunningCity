@@ -4,12 +4,13 @@ import com.runningcity.auth.security.CurrentUser;
 import com.runningcity.global.exception.BaseException;
 import com.runningcity.global.response.ApiResponse;
 import com.runningcity.global.response.CommonResponseCode;
+import com.runningcity.report.coaching.readiness.CoachingReadinessRequestPort;
 import com.runningcity.run.reflection.dto.RunReflectionRequest;
 import com.runningcity.run.reflection.dto.RunReflectionResponse;
 import com.runningcity.run.reflection.exception.RunReflectionResponseCode;
 import com.runningcity.run.reflection.service.RunReflectionService;
 import jakarta.validation.Valid;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,11 +24,26 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.UUID;
 
 @RestController
-@RequiredArgsConstructor
 @RequestMapping("/v2/sessions/{sessionId}/reflection")
 public class RunReflectionController {
     private final RunReflectionService service;
     private final CurrentUser currentUser;
+    private final CoachingReadinessRequestPort coachingReadinessRequestPort;
+
+    @Autowired
+    public RunReflectionController(
+            RunReflectionService service,
+            CurrentUser currentUser,
+            CoachingReadinessRequestPort coachingReadinessRequestPort
+    ) {
+        this.service = service;
+        this.currentUser = currentUser;
+        this.coachingReadinessRequestPort = coachingReadinessRequestPort;
+    }
+
+    public RunReflectionController(RunReflectionService service, CurrentUser currentUser) {
+        this(service, currentUser, ignored -> { });
+    }
 
     @GetMapping
     public ResponseEntity<ApiResponse<RunReflectionResponse>> get(
@@ -49,6 +65,7 @@ public class RunReflectionController {
                 commandId(idempotencyKey),
                 request
         );
+        coachingReadinessRequestPort.afterSourceMayBeReady(sessionId);
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS, response));
     }
 
@@ -62,6 +79,7 @@ public class RunReflectionController {
         if (result.conflict()) {
             throw new BaseException(RunReflectionResponseCode.TERMINAL_CONFLICT);
         }
+        coachingReadinessRequestPort.afterSourceMayBeReady(sessionId);
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS, result.response()));
     }
 
