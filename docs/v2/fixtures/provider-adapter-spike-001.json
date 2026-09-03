@@ -1,0 +1,39 @@
+{
+  "contract_version": "RCV2-PROVIDER-ADAPTER-SPIKE-001",
+  "common_base": "2d33830235e0b5f301738a9c28294adb01016edc",
+  "http_cases": [
+    {"status":400,"expected_code":"REQUEST_REJECTED","retryable":false},
+    {"status":401,"expected_code":"AUTH","retryable":false},
+    {"status":403,"expected_code":"AUTH","retryable":false},
+    {"status":408,"expected_code":"HTTP_408","retryable":true},
+    {"status":409,"expected_code":"HTTP_409","retryable":false},
+    {"status":422,"expected_code":"REQUEST_REJECTED","retryable":false},
+    {"status":429,"retry_after":"42","expected_code":"HTTP_429","retryable":true,"retry_after_state":"AVAILABLE_BOUNDED","retry_after_seconds":42},
+    {"status":500,"expected_code":"HTTP_500","retryable":true},
+    {"status":501,"expected_code":"HTTP_501","retryable":false},
+    {"status":502,"expected_code":"HTTP_502","retryable":true},
+    {"status":503,"expected_code":"HTTP_503","retryable":true},
+    {"status":504,"expected_code":"HTTP_504","retryable":true},
+    {"status":505,"expected_code":"HTTP_505","retryable":false}
+  ],
+  "response_cases": [
+    {"name":"proposal_success","input_branch":"PROPOSAL","expected":"SUCCESS"},
+    {"name":"report_only_success","input_branch":"REPORT_ONLY","expected":"SUCCESS"},
+    {"name":"malformed_output","input_branch":"REPORT_ONLY","expected":"VALIDATION_SCHEMA"},
+    {"name":"domain_invalid_output","input_branch":"PROPOSAL","expected":"VALIDATION_DOMAIN"},
+    {"name":"refusal","input_branch":"REPORT_ONLY","expected":"REFUSAL"},
+    {"name":"incomplete","input_branch":"REPORT_ONLY","expected":"INCOMPLETE"},
+    {"name":"content_missing","input_branch":"REPORT_ONLY","expected":"CONTENT_MISSING"}
+  ],
+  "transport_cases": [
+    {"name":"connection_drop","expected":"TRANSPORT_CONNECTION","retryable":true},
+    {"name":"bounded_timeout","expected":"TRANSPORT_TIMEOUT","retryable":true}
+  ],
+  "invariants": {
+    "outbound_requests_per_invocation": 1,
+    "library_retries": 0,
+    "schema_repair_calls": 0,
+    "live_provider_calls": 0,
+    "retry_after_affects_scheduling": false
+  }
+}
