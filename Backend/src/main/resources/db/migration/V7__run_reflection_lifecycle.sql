@@ -125,4 +125,3 @@ COMMENT ON COLUMN run_session.reflection_terminal_reason IS
     'Immutable current-cycle decision: SUBMITTED, SKIPPED_BY_USER, or TIMED_OUT';
 COMMENT ON TABLE run_reflection_version IS
     'Append-only user reflection versions; late versions do not reopen a terminal cycle';
-

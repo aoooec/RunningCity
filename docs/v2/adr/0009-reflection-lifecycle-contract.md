@@ -116,4 +116,3 @@ not scan deadlines, schedule work, create or activate AI jobs, freeze coaching
 inputs, select carryover, regenerate reports, call a provider, create proposals
 or missions, evaluate runs, change clients, or rewrite legacy authentication.
 Those remain with `RCV2-21`, `RCV2-32`, `RCV2-41`, and their downstream issues.
-
