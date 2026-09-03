@@ -170,6 +170,7 @@ def main() -> int:
             SELECT pg_sleep(0.01);
             """,
         ])
+        migrate(network, database, password, target="9")
         migrate(network, database, password)
         port = run(["docker", "port", database, "5432/tcp"]).rsplit(":", 1)[1]
         test_env = os.environ.copy()
@@ -210,6 +211,8 @@ def main() -> int:
             "com.runningcity.run.analysis.distance.DistanceSnapshotReconcilerDatabaseTest",
             "--tests",
             "com.runningcity.report.coaching.readiness.CoachingReadinessDatabaseTest",
+            "--tests",
+            "com.runningcity.report.coaching.input.CoachingInputDatabaseTest",
         ], env=test_env)
         if "BUILD SUCCESSFUL" not in output:
             raise ContractFailure("Gradle did not report success")

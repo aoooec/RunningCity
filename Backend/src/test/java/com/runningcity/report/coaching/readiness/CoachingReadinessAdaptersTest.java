@@ -1,5 +1,6 @@
 package com.runningcity.report.coaching.readiness;
 
+import com.runningcity.report.coaching.input.CoachingInputFreezeRequestPort;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -22,8 +23,9 @@ class CoachingReadinessAdaptersTest {
     @Test
     void sourceAdapterDelegatesAndContainsBoundedFailures() {
         CoachingReadinessActivator activator = mock(CoachingReadinessActivator.class);
+        CoachingInputFreezeRequestPort inputPort = mock(CoachingInputFreezeRequestPort.class);
         CoachingReadinessAfterSourceAdapter adapter =
-                new CoachingReadinessAfterSourceAdapter(activator);
+                new CoachingReadinessAfterSourceAdapter(activator, inputPort);
 
         adapter.afterSourceMayBeReady(11L);
         verify(activator).activateIfReady(11L);
