@@ -52,5 +52,99 @@
         }
       }
     }
+  ],
+  "invalid_cases": [
+    {
+      "name": "fractional_target",
+      "layer": "STRICT_TRANSPORT_PARSER",
+      "expected_error": "VALIDATION_RESPONSE_SHAPE",
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{\"metric\":\"DISTANCE\",\"operator\":\"GTE\",\"unit\":\"METRES\",\"target_metres\":5000.0,\"reason\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "scientific_target",
+      "layer": "STRICT_TRANSPORT_PARSER",
+      "expected_error": "VALIDATION_RESPONSE_SHAPE",
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{\"metric\":\"DISTANCE\",\"operator\":\"GTE\",\"unit\":\"METRES\",\"target_metres\":5e3,\"reason\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "duplicate_result_kind",
+      "layer": "STRICT_TRANSPORT_PARSER",
+      "expected_error": "VALIDATION_RESPONSE_DUPLICATE_KEY",
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "trailing_value",
+      "layer": "STRICT_TRANSPORT_PARSER",
+      "expected_error": "VALIDATION_RESPONSE_TRAILING_TOKEN",
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}} {}"
+    },
+    {
+      "name": "extra_top_level_key",
+      "layer": "SCHEMA_SHAPE",
+      "expected_error": "VALIDATION_RESPONSE_SHAPE",
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"extra\":true,\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "report_only_has_proposal_key",
+      "layer": "SCHEMA_SHAPE",
+      "expected_error": "VALIDATION_RESPONSE_SHAPE",
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"proposal\":null,\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "unknown_evidence_enum",
+      "layer": "SCHEMA_SHAPE",
+      "expected_error": "VALIDATION_RESPONSE_SHAPE",
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"UNKNOWN\"]}}"
+    },
+    {
+      "name": "envelope_requires_proposal",
+      "layer": "DOMAIN",
+      "expected_error": "VALIDATION_OUTPUT_BRANCH",
+      "input_envelope": {"decision_kind": "ENVELOPE", "inclusive_lower_bound_metres": 5000, "inclusive_upper_bound_metres": 5500, "anchor_selected": false},
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "target_below_inclusive_range",
+      "layer": "DOMAIN",
+      "expected_error": "VALIDATION_OUTPUT_TARGET_RANGE",
+      "input_envelope": {"decision_kind": "ENVELOPE", "inclusive_lower_bound_metres": 5000, "inclusive_upper_bound_metres": 5500, "anchor_selected": false},
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{\"metric\":\"DISTANCE\",\"operator\":\"GTE\",\"unit\":\"METRES\",\"target_metres\":4900,\"reason\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "target_off_grid",
+      "layer": "DOMAIN",
+      "expected_error": "VALIDATION_OUTPUT_TARGET_GRID",
+      "input_envelope": {"decision_kind": "ENVELOPE", "inclusive_lower_bound_metres": 5000, "inclusive_upper_bound_metres": 5500, "anchor_selected": false},
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{\"metric\":\"DISTANCE\",\"operator\":\"GTE\",\"unit\":\"METRES\",\"target_metres\":5050,\"reason\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "unselected_anchor_evidence",
+      "layer": "DOMAIN",
+      "expected_error": "VALIDATION_OUTPUT_EVIDENCE",
+      "input_envelope": {"decision_kind": "ENVELOPE", "inclusive_lower_bound_metres": 5000, "inclusive_upper_bound_metres": 5500, "anchor_selected": false},
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"ok\",\"evidence_refs\":[\"PRIOR_DISTANCE_ANCHOR\"]},\"proposal\":{\"metric\":\"DISTANCE\",\"operator\":\"GTE\",\"unit\":\"METRES\",\"target_metres\":5000,\"reason\":\"ok\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "blank_report_text",
+      "layer": "DOMAIN",
+      "expected_error": "VALIDATION_OUTPUT_TEXT",
+      "input_envelope": {"decision_kind": "REPORT_ONLY", "no_proposal_reason": "DISTANCE_MISSING", "anchor_selected": false},
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"report\":{\"text\":\"   \",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    },
+    {
+      "name": "too_long_report_text",
+      "layer": "DOMAIN_TEMPLATE",
+      "expected_error": "VALIDATION_OUTPUT_TEXT",
+      "input_envelope": {"decision_kind": "REPORT_ONLY", "no_proposal_reason": "DISTANCE_MISSING", "anchor_selected": false},
+      "raw_response_template": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"report\":{\"text\":\"{{REPORT_TEXT}}\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}",
+      "report_text_repeat": {"character": "x", "count": 401}
+    },
+    {
+      "name": "control_report_text",
+      "layer": "DOMAIN",
+      "expected_error": "VALIDATION_OUTPUT_TEXT",
+      "input_envelope": {"decision_kind": "REPORT_ONLY", "no_proposal_reason": "DISTANCE_MISSING", "anchor_selected": false},
+      "raw_response": "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"REPORT_ONLY\",\"report\":{\"text\":\"\\u0001\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]}}"
+    }
   ]
 }
