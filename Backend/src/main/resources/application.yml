@@ -55,6 +55,7 @@
   logging:
     level:
       org.springframework.web: DEBUG
+      org.springframework.web.client.DefaultRestClient: INFO
       org.springframework.data.redis: DEBUG  # ✅ Redis 로그
       com.runningcity: DEBUG  # ✅ 내 코드 로그
 

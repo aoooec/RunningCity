@@ -129,6 +129,11 @@ public final class SpringAiSpikeTransport implements ProviderTransport {
         if ("CONTENT_FILTER".equalsIgnoreCase(finishReason)) {
             throw stable(ProviderFailureSignal.REFUSAL);
         }
+        Object refusalValue = generation.getOutput().getMetadata().get("refusal");
+        String refusal = refusalValue instanceof String text ? text : null;
+        if (refusal != null && !refusal.isBlank()) {
+            throw stable(ProviderFailureSignal.REFUSAL);
+        }
         String content = generation.getOutput().getText();
         if (content == null || content.isBlank()) {
             throw stable(ProviderFailureSignal.CONTENT_MISSING);

@@ -17,6 +17,9 @@ import com.runningcity.report.provider.gateway.ProviderCoachingResult;
 import com.runningcity.report.provider.spike.LoopbackOpenAiFakeServer;
 import org.junit.jupiter.api.Test;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.env.PropertySource;
 
 import java.nio.file.Path;
 import java.time.Duration;
@@ -124,7 +127,7 @@ class SpringAiSpikeTransportTest {
     }
 
     @Test
-    void terminalResponsesMapExceptStructuredRefusalWhichSpringAiLoses() throws Exception {
+    void terminalResponsesMapIncludingStructuredRefusal() throws Exception {
         try (LoopbackOpenAiFakeServer server = new LoopbackOpenAiFakeServer(
                 LoopbackOpenAiFakeServer.ApiFamily.CHAT_COMPLETIONS
         )) {
@@ -139,11 +142,11 @@ class SpringAiSpikeTransportTest {
             assertEquals(1, server.calls());
 
             server.use(LoopbackOpenAiFakeServer.Scenario.refusal());
-            ProviderCallException refusalLost = expectFailure(
-                    gateway, reportOnlyInput(), "CONTENT_MISSING"
+            ProviderCallException refusal = expectFailure(
+                    gateway, reportOnlyInput(), "REFUSAL"
             );
-            assertFalse(refusalLost.failure().code() == ProviderFailureCode.REFUSAL);
-            assertFalse(refusalLost.toString().contains("private-refusal-body"));
+            assertEquals(ProviderFailureCode.REFUSAL, refusal.failure().code());
+            assertFalse(refusal.toString().contains("private-refusal-body"));
             assertEquals(1, server.calls());
         }
     }
@@ -178,16 +181,20 @@ class SpringAiSpikeTransportTest {
     }
 
     @Test
-    void currentDebugWebLoggingExposesPromptAndFailsThePrivacyGate() throws Exception {
+    void narrowRestClientLogOverrideKeepsPromptPrivateWhileWebDebugRemainsEnabled()
+            throws Exception {
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
+        Logger webLogger = (Logger) LoggerFactory.getLogger("org.springframework.web");
         Logger restClientLogger = (Logger) LoggerFactory.getLogger(
                 "org.springframework.web.client.DefaultRestClient"
         );
+        Level previousWebLevel = webLogger.getLevel();
         Level previousLevel = restClientLogger.getLevel();
         ListAppender<ILoggingEvent> captured = new ListAppender<>();
         captured.start();
         root.addAppender(captured);
-        restClientLogger.setLevel(Level.DEBUG);
+        webLogger.setLevel(Level.DEBUG);
+        restClientLogger.setLevel(Level.INFO);
         ProviderCallException failure;
         try (LoopbackOpenAiFakeServer server = new LoopbackOpenAiFakeServer(
                 LoopbackOpenAiFakeServer.ApiFamily.CHAT_COMPLETIONS
@@ -202,6 +209,7 @@ class SpringAiSpikeTransportTest {
             failure = assertThrows(ProviderCallException.class,
                     () -> gateway.generate(reportOnlyInput(), PROMPT_CANARY));
         } finally {
+            webLogger.setLevel(previousWebLevel);
             restClientLogger.setLevel(previousLevel);
             root.detachAppender(captured);
             captured.stop();
@@ -209,11 +217,23 @@ class SpringAiSpikeTransportTest {
         String logs = captured.list.stream()
                 .map(ILoggingEvent::getFormattedMessage)
                 .reduce("", (left, right) -> left + "\n" + right);
-        assertTrue(logs.contains(PROMPT_CANARY));
+        assertFalse(logs.contains(PROMPT_CANARY));
         assertFalse(logs.contains(ERROR_CANARY));
         assertFalse(logs.contains(API_KEY_CANARY));
         assertFalse(logs.contains("편안하게"));
         assertPrivateCanariesAbsent(failure.toString());
+    }
+
+    @Test
+    void applicationConfigurationChecksInTheNarrowRestClientOverride() throws Exception {
+        PropertySource<?> source = new YamlPropertySourceLoader()
+                .load("application", new ClassPathResource("application.yml"))
+                .getFirst();
+
+        assertEquals("DEBUG", source.getProperty("logging.level.org.springframework.web"));
+        assertEquals("INFO", source.getProperty(
+                "logging.level.org.springframework.web.client.DefaultRestClient"
+        ));
     }
 
     private ProviderCoachingGateway gateway(
