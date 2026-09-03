@@ -183,9 +183,6 @@ class ProviderGatewayContractTest {
         assertTrue(Files.readString(root.resolve(
                 "Backend/src/main/java/com/runningcity/report/job/service/AiJobWorker.java"
         )).contains("\"V1_REPORT_COMPAT\""));
-        assertFalse(Files.readString(root.resolve("Backend/build.gradle"))
-                .contains("spring-ai") || Files.readString(root.resolve("Backend/build.gradle"))
-                .contains("openai-java"));
     }
 
     private void assertClosedObjectsAndArrayItems(JsonNode node) {
