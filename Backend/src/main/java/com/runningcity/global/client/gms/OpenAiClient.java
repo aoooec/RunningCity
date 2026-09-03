@@ -10,7 +10,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 
 @Slf4j
@@ -44,50 +43,44 @@ public class OpenAiClient {
         String jsonBody;
         try {
             jsonBody = objectMapper.writeValueAsString(body);
-            log.info("GMS 요청 JSON: {}", jsonBody);
         } catch (JsonProcessingException e) {
-            log.error("GMS 요청 JSON 직렬화 실패", e);
-            throw new IllegalStateException("Failed to serialize OpenAI request body", e);
+            log.error("event=ai_provider_request_failed errorCode=REQUEST_SERIALIZATION_FAILED");
+            throw new IllegalStateException("Failed to serialize AI provider request");
         }
 
         String url = baseUrl + "/" + openaiPath;
 
-        ChatResponse response = restClient.post()
-                .uri(url)
-                .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + apiKey)
-                .body(jsonBody)
-                .retrieve()
-                .onStatus(HttpStatusCode::isError, (req, res) -> {
-                    String errBody;
-
-                    try {
-                        if (res.getBody() != null) {
-                            byte[] bytes = res.getBody().readAllBytes();
-                            errBody = bytes.length > 0
-                                    ? new String(bytes, StandardCharsets.UTF_8)
-                                    : "(empty body)";
-                        } else {
-                            errBody = "(null body)";
-                        }
-                    } catch (Exception e) {
-                        errBody = "(failed to read body: " + e.getMessage() + ")";
-                    }
-
-                    log.error("[OpenAiClient] HTTP {} from OpenAI/GMS. body={}",
-                            res.getStatusCode(), errBody);
-
-                    throw new RestClientException("OpenAI/GMS returned error: " +
-                            res.getStatusCode() + ", body=" + errBody);
-                })
-                .body(ChatResponse.class);
+        ChatResponse response;
+        try {
+            response = restClient.post()
+                    .uri(url)
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + apiKey)
+                    .body(jsonBody)
+                    .retrieve()
+                    .onStatus(HttpStatusCode::isError, (req, res) -> {
+                        int status = res.getStatusCode().value();
+                        log.error(
+                                "event=ai_provider_http_failed "
+                                        + "errorCode=PROVIDER_HTTP_ERROR status={}",
+                                status
+                        );
+                        throw new SanitizedProviderHttpException(status);
+                    })
+                    .body(ChatResponse.class);
+        } catch (SanitizedProviderHttpException failure) {
+            throw failure;
+        } catch (RestClientException failure) {
+            log.error("event=ai_provider_call_failed errorCode=PROVIDER_CALL_FAILED");
+            throw new RestClientException("AI provider call failed");
+        }
 
         if (response == null
                 || response.choices() == null
                 || response.choices().isEmpty()
                 || response.choices().get(0).message() == null) {
-            log.error("Chat response is null");
-            throw new IllegalStateException("Chat response is null");
+            log.error("event=ai_provider_response_invalid errorCode=RESPONSE_SHAPE_INVALID");
+            throw new IllegalStateException("AI provider response is invalid");
         }
 
         return response.choices().get(0).message().content();
@@ -105,5 +98,11 @@ public class OpenAiClient {
 
     public record ChatResponse(List<Choice> choices) {
         public record Choice(Message message) {}
+    }
+
+    private static final class SanitizedProviderHttpException extends RestClientException {
+        private SanitizedProviderHttpException(int status) {
+            super("AI provider returned HTTP " + status);
+        }
     }
 }
