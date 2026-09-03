@@ -193,6 +193,8 @@ def main() -> int:
             "--tests",
             "com.runningcity.run.service.RunFinishTerminalIdempotencyDatabaseTest",
             "--tests",
+            "com.runningcity.run.ownership.OwnedFinalizedRunAccessDatabaseTest",
+            "--tests",
             "com.runningcity.run.analysis.distance.DistanceSnapshotSchemaDatabaseTest",
             "--tests",
             "com.runningcity.run.analysis.distance.DistanceSnapshotMaterializerDatabaseTest",

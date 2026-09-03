@@ -2,6 +2,7 @@ package com.runningcity.auth.security;
 
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import com.runningcity.global.config.CorsConfig;
+import com.runningcity.global.exception.CommonExceptionHandler;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.SpringBootConfiguration;
@@ -35,6 +36,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(
@@ -103,8 +105,32 @@ class JwtSecurityContractTest {
                 .andExpect(status().isOk());
         mockMvc.perform(get("/v2/owner")
                         .header(HttpHeaders.AUTHORIZATION, bearer(token)))
-                .andExpect(status().isOk());
+                .andExpect(status().isOk())
+                .andExpect(content().string("42"));
         assertUnauthorized(get("/v2/owner"));
+    }
+
+    @Test
+    void v2CurrentUserFailsClosedForMalformedExpiredAndInvalidSubjects() throws Exception {
+        assertUnauthorized(get("/v2/owner")
+                .header(HttpHeaders.AUTHORIZATION, "Bearer malformed"));
+        assertUnauthorized(get("/v2/owner")
+                .header(HttpHeaders.AUTHORIZATION, bearer(token(
+                        jwtEncoder,
+                        "https://auth.runningcity.test",
+                        Instant.now().minusSeconds(600),
+                        Instant.now().minusSeconds(300)
+                ))));
+        for (String subject : new String[]{"not-a-number", "0", "-1"}) {
+            assertUnauthorized(get("/v2/owner")
+                    .header(HttpHeaders.AUTHORIZATION, bearer(token(
+                            jwtEncoder,
+                            "https://auth.runningcity.test",
+                            subject,
+                            Instant.now().minusSeconds(30),
+                            Instant.now().plusSeconds(300)
+                    ))));
+        }
     }
 
     private void assertUnauthorized(MockHttpServletRequestBuilder request) throws Exception {
@@ -119,9 +145,19 @@ class JwtSecurityContractTest {
             Instant issuedAt,
             Instant expiresAt
     ) {
+        return token(encoder, issuer, "42", issuedAt, expiresAt);
+    }
+
+    private String token(
+            JwtEncoder encoder,
+            String issuer,
+            String subject,
+            Instant issuedAt,
+            Instant expiresAt
+    ) {
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(issuer)
-                .subject("42")
+                .subject(subject)
                 .issuedAt(issuedAt)
                 .expiresAt(expiresAt)
                 .build();
@@ -149,20 +185,37 @@ class JwtSecurityContractTest {
             RedisAutoConfiguration.class,
             RedisRepositoriesAutoConfiguration.class
     })
-    @Import({JwtSecurityConfiguration.class, CorsConfig.class, ProbeController.class})
+    @Import({
+            JwtSecurityConfiguration.class,
+            SecurityCurrentUser.class,
+            CommonExceptionHandler.class,
+            CorsConfig.class,
+            ProbeController.class
+    })
     static class TestApplication {
     }
 
     @RestController
     static class ProbeController {
+        private final CurrentUser currentUser;
+
+        ProbeController(CurrentUser currentUser) {
+            this.currentUser = currentUser;
+        }
+
         @PostMapping({"/auth/login", "/auth/signup", "/sessions"})
         String postProbe() {
             return "ok";
         }
 
-        @GetMapping({"/actuator/health", "/v2/owner"})
-        String getProbe() {
+        @GetMapping("/actuator/health")
+        String health() {
             return "ok";
+        }
+
+        @GetMapping("/v2/owner")
+        long currentOwner() {
+            return currentUser.requireUserId();
         }
     }
 }
