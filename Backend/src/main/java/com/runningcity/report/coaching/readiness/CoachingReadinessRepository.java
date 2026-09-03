@@ -18,8 +18,89 @@ public class CoachingReadinessRepository {
     private final JdbcClient jdbc;
 
     public Optional<CoachingReadinessSource> lockReadySource(long sessionId) {
-        return jdbc.sql(readySourceSql("AND session.session_id = :sessionId", ""))
+        return jdbc.sql(readySourceSql("AND run.session_id = :sessionId", ""))
                 .param("sessionId", sessionId)
+                .param("readinessContract", READINESS_CONTRACT_VERSION)
+                .param("distanceContract", DISTANCE_CONTRACT_VERSION)
+                .query(this::mapSource)
+                .optional();
+    }
+
+    public Optional<Long> startNextMissingReflectionWait() {
+        return jdbc.sql("""
+                WITH candidate AS MATERIALIZED (
+                    SELECT
+                        run.session_id,
+                        run.updated_at AS finish_accepted_at
+                    FROM coaching_readiness_contract_activation activation
+                    JOIN run_session run
+                      ON run.updated_at >= activation.activated_at
+                    WHERE activation.readiness_contract_version = :readinessContract
+                      AND run.type = 'NORMAL'
+                      AND run.device_type = 'PHONE'
+                      AND run.end_time IS NOT NULL
+                      AND run.finish_payload_schema_version = 1
+                      AND run.finish_payload_sha256 IS NOT NULL
+                      AND run.reflection_wait_started_at IS NULL
+                    ORDER BY run.updated_at, run.session_id
+                    LIMIT 1
+                    FOR UPDATE OF run SKIP LOCKED
+                )
+                UPDATE run_session run
+                SET reflection_wait_started_at = candidate.finish_accepted_at,
+                    reflection_deadline_at =
+                        candidate.finish_accepted_at + INTERVAL '30 minutes'
+                FROM candidate
+                WHERE run.session_id = candidate.session_id
+                RETURNING run.session_id
+                """)
+                .param("readinessContract", READINESS_CONTRACT_VERSION)
+                .query(Long.class)
+                .optional();
+    }
+
+    public Optional<Long> transitionNextDueReflection() {
+        return jdbc.sql("""
+                WITH decision AS MATERIALIZED (
+                    SELECT clock_timestamp() AS decided_at
+                ), candidate AS (
+                    SELECT run.session_id
+                    FROM coaching_readiness_contract_activation activation
+                    JOIN run_session run
+                      ON run.reflection_wait_started_at >= activation.activated_at
+                    CROSS JOIN decision
+                    WHERE activation.readiness_contract_version = :readinessContract
+                      AND run.reflection_terminal_reason IS NULL
+                      AND run.reflection_deadline_at <= decision.decided_at
+                    ORDER BY run.reflection_deadline_at, run.session_id
+                    LIMIT 1
+                    FOR UPDATE OF run SKIP LOCKED
+                )
+                UPDATE run_session run
+                SET reflection_terminal_reason = 'TIMED_OUT',
+                    reflection_terminal_at = decision.decided_at
+                FROM candidate, decision
+                WHERE run.session_id = candidate.session_id
+                RETURNING run.session_id
+                """)
+                .param("readinessContract", READINESS_CONTRACT_VERSION)
+                .query(Long.class)
+                .optional();
+    }
+
+    public Optional<CoachingReadinessSource> claimNextReadySource() {
+        return jdbc.sql(readySourceSql(
+                        """
+                        AND NOT EXISTS (
+                            SELECT 1
+                            FROM coaching_generation_source_set source_set
+                            WHERE source_set.session_id = run.session_id
+                              AND source_set.readiness_contract_version =
+                                  activation.readiness_contract_version
+                        )
+                        """,
+                        "ORDER BY run.reflection_terminal_at, run.session_id LIMIT 1"
+                ))
                 .param("readinessContract", READINESS_CONTRACT_VERSION)
                 .param("distanceContract", DISTANCE_CONTRACT_VERSION)
                 .query(this::mapSource)
@@ -96,49 +177,50 @@ public class CoachingReadinessRepository {
     String readySourceSql(String extraPredicate, String orderAndLimit) {
         return """
                 SELECT
-                    session.user_id AS owner_user_id,
-                    session.session_id,
-                    session.finish_payload_schema_version AS source_finish_schema_version,
-                    session.finish_payload_sha256 AS source_finish_sha256,
+                    run.user_id AS owner_user_id,
+                    run.session_id,
+                    run.finish_payload_schema_version AS source_finish_schema_version,
+                    run.finish_payload_sha256 AS source_finish_sha256,
                     snapshot.analysis_snapshot_id AS distance_snapshot_id,
                     snapshot.snapshot_contract_version AS distance_snapshot_contract_version,
-                    session.reflection_terminal_reason,
-                    session.reflection_terminal_at,
+                    run.reflection_terminal_reason,
+                    run.reflection_terminal_at,
                     reflection.version_no AS terminal_reflection_version_no,
                     reflection.updated_at AS terminal_reflection_updated_at,
                     activation.readiness_contract_version
                 FROM coaching_readiness_contract_activation activation
-                JOIN run_session session
-                  ON session.reflection_wait_started_at >= activation.activated_at
+                JOIN run_session run
+                  ON run.reflection_wait_started_at >= activation.activated_at
                 JOIN run_distance_analysis_snapshot snapshot
-                  ON snapshot.source_session_id = session.session_id
-                 AND snapshot.owner_user_id = session.user_id
+                  ON snapshot.source_session_id = run.session_id
+                 AND snapshot.owner_user_id = run.user_id
                  AND snapshot.source_finish_schema_version =
-                     session.finish_payload_schema_version
-                 AND snapshot.source_finish_sha256 = session.finish_payload_sha256
+                     run.finish_payload_schema_version
+                 AND snapshot.source_finish_sha256 = run.finish_payload_sha256
                  AND snapshot.snapshot_contract_version = :distanceContract
                 LEFT JOIN run_reflection_version reflection
-                  ON session.reflection_terminal_reason = 'SUBMITTED'
-                 AND reflection.session_id = session.session_id
+                  ON run.reflection_terminal_reason = 'SUBMITTED'
+                 AND reflection.session_id = run.session_id
                  AND reflection.version_no = 1
-                 AND reflection.updated_at = session.reflection_terminal_at
+                 AND reflection.updated_at = run.reflection_terminal_at
                 WHERE activation.readiness_contract_version = :readinessContract
-                  AND session.type = 'NORMAL'
-                  AND session.device_type = 'PHONE'
-                  AND session.end_time IS NOT NULL
-                  AND session.finish_payload_schema_version = 1
-                  AND session.finish_payload_sha256 IS NOT NULL
-                  AND session.reflection_terminal_reason IS NOT NULL
+                  AND run.type = 'NORMAL'
+                  AND run.device_type = 'PHONE'
+                  AND run.end_time IS NOT NULL
+                  AND run.finish_payload_schema_version = 1
+                  AND run.finish_payload_sha256 IS NOT NULL
+                  AND run.reflection_terminal_reason IS NOT NULL
                   AND (
                       (
-                          session.reflection_terminal_reason = 'SUBMITTED'
+                          run.reflection_terminal_reason = 'SUBMITTED'
                           AND reflection.version_no = 1
                       )
-                      OR session.reflection_terminal_reason IN (
+                      OR run.reflection_terminal_reason IN (
                           'SKIPPED_BY_USER', 'TIMED_OUT'
                       )
                   )
-                """ + extraPredicate + "\nFOR UPDATE OF session SKIP LOCKED\n" + orderAndLimit;
+                """ + extraPredicate + "\n" + orderAndLimit
+                + "\nFOR UPDATE OF run SKIP LOCKED\n";
     }
 
     private CoachingReadinessSource mapSource(ResultSet rs, int rowNumber) throws SQLException {
