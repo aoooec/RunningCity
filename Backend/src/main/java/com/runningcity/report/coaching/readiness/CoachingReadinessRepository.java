@@ -174,6 +174,19 @@ public class CoachingReadinessRepository {
                 .optional();
     }
 
+    public Optional<CoachingReadinessSourceSet> findFirstForOwner(long ownerUserId) {
+        return jdbc.sql("""
+                SELECT *
+                FROM coaching_generation_source_set
+                WHERE owner_user_id = :ownerUserId
+                ORDER BY ready_at, source_set_id
+                LIMIT 1
+                """)
+                .param("ownerUserId", ownerUserId)
+                .query(this::mapSourceSet)
+                .optional();
+    }
+
     String readySourceSql(String extraPredicate, String orderAndLimit) {
         return """
                 SELECT

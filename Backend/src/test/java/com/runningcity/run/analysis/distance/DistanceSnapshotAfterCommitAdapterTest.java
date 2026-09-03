@@ -1,6 +1,7 @@
 package com.runningcity.run.analysis.distance;
 
 import com.runningcity.auth.security.CurrentUser;
+import com.runningcity.report.coaching.readiness.CoachingReadinessRequestPort;
 import com.runningcity.report.service.AiGenerationModeRouter;
 import com.runningcity.run.controller.RunController;
 import com.runningcity.run.dto.FinishRequest;
@@ -15,6 +16,19 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class DistanceSnapshotAfterCommitAdapterTest {
+
+    @Test
+    void successfulMaterializationRequestsReadinessAfterTransactionReturns() {
+        DistanceSnapshotMaterializer materializer = mock(DistanceSnapshotMaterializer.class);
+        CoachingReadinessRequestPort readiness = mock(CoachingReadinessRequestPort.class);
+        DistanceSnapshotAfterCommitAdapter adapter =
+                new DistanceSnapshotAfterCommitAdapter(materializer, readiness);
+
+        adapter.afterFirstAppliedPhoneFinish(11L);
+
+        verify(materializer).materialize(11L);
+        verify(readiness).afterSourceMayBeReady(11L);
+    }
 
     @Test
     void boundedInvariantFailureDoesNotEscapeAdapter() {

@@ -208,6 +208,8 @@ def main() -> int:
             "com.runningcity.run.analysis.distance.DistanceSnapshotActivationSchemaDatabaseTest",
             "--tests",
             "com.runningcity.run.analysis.distance.DistanceSnapshotReconcilerDatabaseTest",
+            "--tests",
+            "com.runningcity.report.coaching.readiness.CoachingReadinessDatabaseTest",
         ], env=test_env)
         if "BUILD SUCCESSFUL" not in output:
             raise ContractFailure("Gradle did not report success")

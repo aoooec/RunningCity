@@ -3,6 +3,7 @@ package com.runningcity.run.reflection;
 import com.runningcity.auth.security.CurrentUser;
 import com.runningcity.global.exception.BaseException;
 import com.runningcity.global.exception.CommonExceptionHandler;
+import com.runningcity.report.coaching.readiness.CoachingReadinessRequestPort;
 import com.runningcity.run.reflection.controller.RunReflectionController;
 import com.runningcity.run.reflection.domain.ReflectionState;
 import com.runningcity.run.reflection.dto.RunReflectionRequest;
@@ -68,6 +69,7 @@ class RunReflectionControllerTest {
                 command,
                 new RunReflectionRequest(4, 2, "ok")
         );
+        verify(fixture.readiness).afterSourceMayBeReady(11L);
 
         fixture.mvc.perform(put("/v2/sessions/11/reflection")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -129,12 +131,13 @@ class RunReflectionControllerTest {
     private Fixture fixture() {
         RunReflectionService service = mock(RunReflectionService.class);
         CurrentUser currentUser = mock(CurrentUser.class);
+        CoachingReadinessRequestPort readiness = mock(CoachingReadinessRequestPort.class);
         when(currentUser.requireUserId()).thenReturn(7L);
         MockMvc mvc = MockMvcBuilders
-                .standaloneSetup(new RunReflectionController(service, currentUser))
+                .standaloneSetup(new RunReflectionController(service, currentUser, readiness))
                 .setControllerAdvice(new CommonExceptionHandler())
                 .build();
-        return new Fixture(mvc, service, currentUser);
+        return new Fixture(mvc, service, currentUser, readiness);
     }
 
     private RunReflectionResponse response(ReflectionState state) {
@@ -152,7 +155,8 @@ class RunReflectionControllerTest {
     private record Fixture(
             MockMvc mvc,
             RunReflectionService service,
-            CurrentUser currentUser
+            CurrentUser currentUser,
+            CoachingReadinessRequestPort readiness
     ) {
     }
 }
