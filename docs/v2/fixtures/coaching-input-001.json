@@ -1,0 +1,73 @@
+{
+  "input_kind": "RUN_COACHING_V1",
+  "schema_version": 1,
+  "canonical_order": ["anchor", "current", "envelope", "input_kind", "profile_goal", "reflection", "schema_version"],
+  "cases": [
+    {
+      "id": "selected_increase",
+      "source": {
+        "owner_user_id": 11,
+        "source_session_id": 101,
+        "source_set_id": 301,
+        "run_started_at_epoch_micros": 1700000000000000,
+        "source_finish_schema_version": 1,
+        "source_finish_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "distance_snapshot_id": 201,
+        "distance_snapshot_contract_version": "RCV2-DISTANCE-SNAPSHOT-001",
+        "distance_status": "AVAILABLE",
+        "distance_reason": "NONE",
+        "distance_metres": 5000,
+        "readiness_contract_version": "RCV2-COACHING-READINESS-001",
+        "reflection_terminal_reason": "SUBMITTED",
+        "reflection_terminal_at_epoch_micros": 1700003600000000,
+        "reflection_version_no": 1,
+        "reflection_updated_at_epoch_micros": 1700003600000000,
+        "perceived_effort": 1,
+        "satisfaction": 3,
+        "anchor_state": "SELECTED",
+        "anchor_source_session_id": 91,
+        "anchor_run_started_at_epoch_micros": 1699913600000000,
+        "anchor_source_finish_schema_version": 1,
+        "anchor_source_finish_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "anchor_distance_snapshot_id": 191,
+        "anchor_distance_snapshot_contract_version": "RCV2-DISTANCE-SNAPSHOT-001",
+        "anchor_distance_metres": 4800
+      },
+      "canonical_text": "{\"anchor\":{\"distance_metres\":4800,\"distance_snapshot_contract_version\":\"RCV2-DISTANCE-SNAPSHOT-001\",\"distance_snapshot_id\":191,\"run_started_at_epoch_micros\":1699913600000000,\"source_finish_schema_version\":1,\"source_finish_sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"source_session_id\":91,\"state\":\"SELECTED\"},\"current\":{\"distance_metres\":5000,\"distance_reason\":\"NONE\",\"distance_snapshot_contract_version\":\"RCV2-DISTANCE-SNAPSHOT-001\",\"distance_snapshot_id\":201,\"distance_status\":\"AVAILABLE\",\"readiness_contract_version\":\"RCV2-COACHING-READINESS-001\",\"reflection_terminal_at_epoch_micros\":1700003600000000,\"run_started_at_epoch_micros\":1700000000000000,\"source_finish_schema_version\":1,\"source_finish_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"source_session_id\":101,\"source_set_id\":301},\"envelope\":{\"decision_kind\":\"ENVELOPE\",\"direction\":\"INCREASE_ALLOWED\",\"inclusive_lower_bound_metres\":5000,\"inclusive_upper_bound_metres\":5200,\"metric\":\"DISTANCE\",\"no_proposal_reason\":null,\"operator\":\"GTE\",\"policy_version\":\"RCV2-DISTANCE-ENVELOPE-001\",\"target_grid_metres\":100,\"unit\":\"METRES\"},\"input_kind\":\"RUN_COACHING_V1\",\"profile_goal\":\"NOT_APPLICABLE\",\"reflection\":{\"perceived_effort\":1,\"satisfaction\":3,\"terminal_reason\":\"SUBMITTED\",\"updated_at_epoch_micros\":1700003600000000,\"version_no\":1},\"schema_version\":1}",
+      "sha256": "a7cd299126a1a67742be8f814483eddf25f6ff880a9c953ae6add25d24d42d58"
+    },
+    {
+      "id": "missing_report_only",
+      "source": {
+        "owner_user_id": 12,
+        "source_session_id": 102,
+        "source_set_id": 302,
+        "run_started_at_epoch_micros": 1700100000000000,
+        "source_finish_schema_version": 1,
+        "source_finish_sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "distance_snapshot_id": 202,
+        "distance_snapshot_contract_version": "RCV2-DISTANCE-SNAPSHOT-001",
+        "distance_status": "MISSING",
+        "distance_reason": "SOURCE_MISSING",
+        "distance_metres": null,
+        "readiness_contract_version": "RCV2-COACHING-READINESS-001",
+        "reflection_terminal_reason": "TIMED_OUT",
+        "reflection_terminal_at_epoch_micros": 1700103600000000,
+        "reflection_version_no": null,
+        "reflection_updated_at_epoch_micros": null,
+        "perceived_effort": null,
+        "satisfaction": null,
+        "anchor_state": "NOT_APPLICABLE",
+        "anchor_source_session_id": null,
+        "anchor_run_started_at_epoch_micros": null,
+        "anchor_source_finish_schema_version": null,
+        "anchor_source_finish_sha256": null,
+        "anchor_distance_snapshot_id": null,
+        "anchor_distance_snapshot_contract_version": null,
+        "anchor_distance_metres": null
+      },
+      "canonical_text": "{\"anchor\":{\"distance_metres\":null,\"distance_snapshot_contract_version\":null,\"distance_snapshot_id\":null,\"run_started_at_epoch_micros\":null,\"source_finish_schema_version\":null,\"source_finish_sha256\":null,\"source_session_id\":null,\"state\":\"NOT_APPLICABLE\"},\"current\":{\"distance_metres\":null,\"distance_reason\":\"SOURCE_MISSING\",\"distance_snapshot_contract_version\":\"RCV2-DISTANCE-SNAPSHOT-001\",\"distance_snapshot_id\":202,\"distance_status\":\"MISSING\",\"readiness_contract_version\":\"RCV2-COACHING-READINESS-001\",\"reflection_terminal_at_epoch_micros\":1700103600000000,\"run_started_at_epoch_micros\":1700100000000000,\"source_finish_schema_version\":1,\"source_finish_sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"source_session_id\":102,\"source_set_id\":302},\"envelope\":{\"decision_kind\":\"REPORT_ONLY\",\"direction\":\"NOT_APPLICABLE\",\"inclusive_lower_bound_metres\":null,\"inclusive_upper_bound_metres\":null,\"metric\":\"DISTANCE\",\"no_proposal_reason\":\"DISTANCE_MISSING\",\"operator\":\"GTE\",\"policy_version\":\"RCV2-DISTANCE-ENVELOPE-001\",\"target_grid_metres\":100,\"unit\":\"METRES\"},\"input_kind\":\"RUN_COACHING_V1\",\"profile_goal\":\"NOT_APPLICABLE\",\"reflection\":{\"perceived_effort\":null,\"satisfaction\":null,\"terminal_reason\":\"TIMED_OUT\",\"updated_at_epoch_micros\":null,\"version_no\":null},\"schema_version\":1}",
+      "sha256": "6cf204bec2fb699f342dfd1940fee781985f418b83c57e18cc3ce82234e7c40f"
+    }
+  ]
+}
