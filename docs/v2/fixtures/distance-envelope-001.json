@@ -1,0 +1,93 @@
+{
+  "policy_version": "RCV2-DISTANCE-ENVELOPE-001",
+  "contract": {
+    "metric": "DISTANCE",
+    "unit": "METRES",
+    "operator": "GTE",
+    "target_grid_m": 100,
+    "product_min_m": 1000,
+    "product_max_m": 40000
+  },
+  "cases": [
+    {
+      "id": "increase_percent_cap",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 5000, "reflection_terminal": "SUBMITTED", "perceived_effort": 1, "satisfaction": 3, "prior_30d_max_distance_m": 5000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "INCREASE_ALLOWED", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 5000, "upper_bound_m": 5500, "no_proposal_reason": null}
+    },
+    {
+      "id": "increase_one_km_cap",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 15000, "reflection_terminal": "SUBMITTED", "perceived_effort": 2, "satisfaction": 3, "prior_30d_max_distance_m": 15000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "INCREASE_ALLOWED", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 15000, "upper_bound_m": 16000, "no_proposal_reason": null}
+    },
+    {
+      "id": "increase_anchor_below_baseline",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 5000, "reflection_terminal": "SUBMITTED", "perceived_effort": 1, "satisfaction": 3, "prior_30d_max_distance_m": 4000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "INCREASE_ALLOWED", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 5000, "upper_bound_m": 5000, "no_proposal_reason": null}
+    },
+    {
+      "id": "increase_without_anchor",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 5000, "reflection_terminal": "SUBMITTED", "perceived_effort": 1, "satisfaction": 3, "prior_30d_max_distance_m": null},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "INCREASE_ALLOWED", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 5000, "upper_bound_m": 5000, "no_proposal_reason": null}
+    },
+    {
+      "id": "submitted_maintain",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 5000, "reflection_terminal": "SUBMITTED", "perceived_effort": 3, "satisfaction": 3, "prior_30d_max_distance_m": 5000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "MAINTAIN_ONLY", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 5000, "upper_bound_m": 5000, "no_proposal_reason": null}
+    },
+    {
+      "id": "easy_dissatisfied_reduces",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 5000, "reflection_terminal": "SUBMITTED", "perceived_effort": 1, "satisfaction": 1, "prior_30d_max_distance_m": 5000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "REDUCE_OR_MAINTAIN", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 4500, "upper_bound_m": 5000, "no_proposal_reason": null}
+    },
+    {
+      "id": "very_hard_satisfied_reduces",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 5000, "reflection_terminal": "SUBMITTED", "perceived_effort": 5, "satisfaction": 3, "prior_30d_max_distance_m": 5000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "REDUCE_OR_MAINTAIN", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 4500, "upper_bound_m": 5000, "no_proposal_reason": null}
+    },
+    {
+      "id": "skipped_maintains",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 5000, "reflection_terminal": "SKIPPED_BY_USER", "perceived_effort": null, "satisfaction": null, "prior_30d_max_distance_m": 5000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "MAINTAIN_ONLY", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 5000, "upper_bound_m": 5000, "no_proposal_reason": null}
+    },
+    {
+      "id": "timed_out_maintains",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 5000, "reflection_terminal": "TIMED_OUT", "perceived_effort": null, "satisfaction": null, "prior_30d_max_distance_m": 5000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "MAINTAIN_ONLY", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 5000, "upper_bound_m": 5000, "no_proposal_reason": null}
+    },
+    {
+      "id": "distance_missing",
+      "input": {"distance_outcome": "MISSING", "current_distance_m": null, "reflection_terminal": "SKIPPED_BY_USER", "perceived_effort": null, "satisfaction": null, "prior_30d_max_distance_m": null},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "REPORT_ONLY", "direction": "NOT_APPLICABLE", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": null, "upper_bound_m": null, "no_proposal_reason": "DISTANCE_MISSING"}
+    },
+    {
+      "id": "distance_invalid",
+      "input": {"distance_outcome": "INVALID", "current_distance_m": null, "reflection_terminal": "TIMED_OUT", "perceived_effort": null, "satisfaction": null, "prior_30d_max_distance_m": null},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "REPORT_ONLY", "direction": "NOT_APPLICABLE", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": null, "upper_bound_m": null, "no_proposal_reason": "DISTANCE_INVALID"}
+    },
+    {
+      "id": "below_product_min",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 999, "reflection_terminal": "SUBMITTED", "perceived_effort": 1, "satisfaction": 3, "prior_30d_max_distance_m": 1000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "REPORT_ONLY", "direction": "NOT_APPLICABLE", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": null, "upper_bound_m": null, "no_proposal_reason": "BASELINE_BELOW_PRODUCT_MIN"}
+    },
+    {
+      "id": "above_product_max",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 40001, "reflection_terminal": "SUBMITTED", "perceived_effort": 1, "satisfaction": 3, "prior_30d_max_distance_m": 40000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "REPORT_ONLY", "direction": "NOT_APPLICABLE", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": null, "upper_bound_m": null, "no_proposal_reason": "BASELINE_ABOVE_PRODUCT_MAX"}
+    },
+    {
+      "id": "whole_metre_grid_rounding",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 1235, "reflection_terminal": "SUBMITTED", "perceived_effort": 1, "satisfaction": 3, "prior_30d_max_distance_m": 1200},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "INCREASE_ALLOWED", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 1200, "upper_bound_m": 1300, "no_proposal_reason": null}
+    },
+    {
+      "id": "minimum_hard_floor",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 1000, "reflection_terminal": "SUBMITTED", "perceived_effort": 4, "satisfaction": 2, "prior_30d_max_distance_m": 1000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "REDUCE_OR_MAINTAIN", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 1000, "upper_bound_m": 1000, "no_proposal_reason": null}
+    },
+    {
+      "id": "absolute_max_growth_cap",
+      "input": {"distance_outcome": "AVAILABLE", "current_distance_m": 40000, "reflection_terminal": "SUBMITTED", "perceived_effort": 1, "satisfaction": 3, "prior_30d_max_distance_m": 40000},
+      "expected": {"policy_version": "RCV2-DISTANCE-ENVELOPE-001", "decision_kind": "ENVELOPE", "direction": "INCREASE_ALLOWED", "metric": "DISTANCE", "unit": "METRES", "operator": "GTE", "target_grid_m": 100, "lower_bound_m": 40000, "upper_bound_m": 40000, "no_proposal_reason": null}
+    }
+  ]
+}
