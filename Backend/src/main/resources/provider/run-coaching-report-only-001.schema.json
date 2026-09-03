@@ -1,0 +1,45 @@
+{
+  "type": "object",
+  "properties": {
+    "output_kind": {
+      "type": "string",
+      "enum": ["RUN_COACHING_RESULT"]
+    },
+    "schema_version": {
+      "type": "integer",
+      "enum": [1]
+    },
+    "result_kind": {
+      "type": "string",
+      "enum": ["REPORT_ONLY"]
+    },
+    "report": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "CURRENT_DISTANCE_OUTCOME",
+              "TERMINAL_REFLECTION",
+              "PRIOR_DISTANCE_ANCHOR"
+            ]
+          }
+        }
+      },
+      "required": ["text", "evidence_refs"],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "output_kind",
+    "schema_version",
+    "result_kind",
+    "report"
+  ],
+  "additionalProperties": false
+}

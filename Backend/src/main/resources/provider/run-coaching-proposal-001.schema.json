@@ -1,0 +1,89 @@
+{
+  "type": "object",
+  "properties": {
+    "output_kind": {
+      "type": "string",
+      "enum": ["RUN_COACHING_RESULT"]
+    },
+    "schema_version": {
+      "type": "integer",
+      "enum": [1]
+    },
+    "result_kind": {
+      "type": "string",
+      "enum": ["PROPOSAL"]
+    },
+    "report": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "CURRENT_DISTANCE_OUTCOME",
+              "TERMINAL_REFLECTION",
+              "PRIOR_DISTANCE_ANCHOR"
+            ]
+          }
+        }
+      },
+      "required": ["text", "evidence_refs"],
+      "additionalProperties": false
+    },
+    "proposal": {
+      "type": "object",
+      "properties": {
+        "metric": {
+          "type": "string",
+          "enum": ["DISTANCE"]
+        },
+        "operator": {
+          "type": "string",
+          "enum": ["GTE"]
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["METRES"]
+        },
+        "target_metres": {
+          "type": "integer"
+        },
+        "reason": {
+          "type": "string"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "CURRENT_DISTANCE_OUTCOME",
+              "TERMINAL_REFLECTION",
+              "PRIOR_DISTANCE_ANCHOR"
+            ]
+          }
+        }
+      },
+      "required": [
+        "metric",
+        "operator",
+        "unit",
+        "target_metres",
+        "reason",
+        "evidence_refs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "output_kind",
+    "schema_version",
+    "result_kind",
+    "report",
+    "proposal"
+  ],
+  "additionalProperties": false
+}
