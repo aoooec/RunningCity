@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://runningcity.example/contracts/run-coaching-output-001.schema.json",
+  "title": "RUN_COACHING_RESULT v1",
+  "$comment": "Draft 2020-12 integer is value-based. StrictCoachingOutputParser additionally rejects fractional and scientific target_metres lexemes at the raw transport layer.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["output_kind", "schema_version", "result_kind", "report", "proposal"],
+      "properties": {
+        "output_kind": {"const": "RUN_COACHING_RESULT"},
+        "schema_version": {"const": 1},
+        "result_kind": {"const": "PROPOSAL"},
+        "report": {"$ref": "#/$defs/report"},
+        "proposal": {"$ref": "#/$defs/proposal"}
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["output_kind", "schema_version", "result_kind", "report"],
+      "properties": {
+        "output_kind": {"const": "RUN_COACHING_RESULT"},
+        "schema_version": {"const": 1},
+        "result_kind": {"const": "REPORT_ONLY"},
+        "report": {"$ref": "#/$defs/report"}
+      }
+    }
+  ],
+  "$defs": {
+    "evidenceRefs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 3,
+      "uniqueItems": true,
+      "items": {
+        "enum": [
+          "CURRENT_DISTANCE_OUTCOME",
+          "TERMINAL_REFLECTION",
+          "PRIOR_DISTANCE_ANCHOR"
+        ]
+      }
+    },
+    "report": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["text", "evidence_refs"],
+      "properties": {
+        "text": {"type": "string", "$comment": "Trim-aware nonblank 1..400 Unicode code-point validation is owned by the domain layer."},
+        "evidence_refs": {"$ref": "#/$defs/evidenceRefs"}
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["metric", "operator", "unit", "target_metres", "reason", "evidence_refs"],
+      "properties": {
+        "metric": {"const": "DISTANCE"},
+        "operator": {"const": "GTE"},
+        "unit": {"const": "METRES"},
+        "target_metres": {"type": "integer", "minimum": 0, "maximum": 9223372036854775807},
+        "reason": {"type": "string", "$comment": "Trim-aware nonblank 1..160 Unicode code-point validation is owned by the domain layer."},
+        "evidence_refs": {"$ref": "#/$defs/evidenceRefs"}
+      }
+    }
+  }
+}
