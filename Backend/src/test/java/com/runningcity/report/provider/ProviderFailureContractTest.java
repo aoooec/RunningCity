@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TimeZone;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -117,12 +118,14 @@ class ProviderFailureContractTest {
             throws Exception {
         Path root = Path.of("..");
         Path provider = root.resolve("Backend/src/main/java/com/runningcity/report/provider");
-        for (Path source : Files.list(provider).toList()) {
-            String text = Files.readString(source);
-            assertFalse(text.contains("org.springframework") || text.contains("JdbcClient"));
-            assertFalse(text.contains("openai") || text.contains("spring.ai"));
-            assertFalse(text.contains("Thread.sleep") || text.contains("next_attempt_at"));
-            assertFalse(text.contains("prompt") || text.contains("canonicalPayload"));
+        try (Stream<Path> sources = Files.list(provider)) {
+            for (Path source : sources.filter(Files::isRegularFile).toList()) {
+                String text = Files.readString(source);
+                assertFalse(text.contains("org.springframework") || text.contains("JdbcClient"));
+                assertFalse(text.contains("openai") || text.contains("spring.ai"));
+                assertFalse(text.contains("Thread.sleep") || text.contains("next_attempt_at"));
+                assertFalse(text.contains("prompt") || text.contains("canonicalPayload"));
+            }
         }
         assertTrue(Files.readString(root.resolve(
                 "Backend/src/main/java/com/runningcity/report/job/port/AiModelFailure.java"
