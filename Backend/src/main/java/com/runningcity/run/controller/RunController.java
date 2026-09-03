@@ -8,6 +8,7 @@ import com.runningcity.report.service.AiGenerationModeRouter;
 import com.runningcity.run.analysis.distance.DistanceSnapshotRequestPort;
 import com.runningcity.run.dto.*;
 import com.runningcity.run.exception.RunResponseCode;
+import com.runningcity.run.reflection.port.ReflectionWaitStartPort;
 import com.runningcity.run.service.RunService;
 import jakarta.validation.Valid;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,26 +23,50 @@ public class RunController {
     private final AiGenerationModeRouter generationRouter;
     private final CurrentUser currentUser;
     private final DistanceSnapshotRequestPort distanceSnapshotRequestPort;
+    private final ReflectionWaitStartPort reflectionWaitStartPort;
 
     @Autowired
     public RunController(
             RunService runService,
             AiGenerationModeRouter generationRouter,
             CurrentUser currentUser,
-            DistanceSnapshotRequestPort distanceSnapshotRequestPort
+            DistanceSnapshotRequestPort distanceSnapshotRequestPort,
+            ReflectionWaitStartPort reflectionWaitStartPort
     ) {
         this.runService = runService;
         this.generationRouter = generationRouter;
         this.currentUser = currentUser;
         this.distanceSnapshotRequestPort = distanceSnapshotRequestPort;
+        this.reflectionWaitStartPort = reflectionWaitStartPort;
+    }
+
+    public RunController(
+            RunService runService,
+            AiGenerationModeRouter generationRouter,
+            CurrentUser currentUser,
+            DistanceSnapshotRequestPort distanceSnapshotRequestPort
+    ) {
+        this(
+                runService,
+                generationRouter,
+                currentUser,
+                distanceSnapshotRequestPort,
+                ignored -> { }
+        );
     }
 
     public RunController(
             RunService runService,
             AiGenerationModeRouter generationRouter,
             CurrentUser currentUser
-    ) {
-        this(runService, generationRouter, currentUser, ignored -> { });
+        ) {
+        this(
+                runService,
+                generationRouter,
+                currentUser,
+                ignored -> { },
+                ignored -> { }
+        );
     }
     // private static final long userId = 1L; // 로그인 없으니 임시 1 고정
 
@@ -72,6 +97,7 @@ public class RunController {
         RunService.FinishSessionOutcome outcome =
                 runService.finishSession(authenticatedUserId, sessionId, req);
         if (outcome == RunService.FinishSessionOutcome.FIRST_APPLIED) {
+            reflectionWaitStartPort.afterFirstAppliedPhoneFinish(sessionId);
             distanceSnapshotRequestPort.afterFirstAppliedPhoneFinish(sessionId);
             generationRouter.afterPhoneCompletion(authenticatedUserId, sessionId, req);
         }

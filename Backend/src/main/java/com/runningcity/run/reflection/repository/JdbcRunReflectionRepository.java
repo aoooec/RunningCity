@@ -18,6 +18,36 @@ import java.util.UUID;
 public class JdbcRunReflectionRepository {
     private final JdbcClient jdbc;
 
+    public boolean startWaitFromFinishTimestamp(long sessionId) {
+        return jdbc.sql("""
+                WITH eligible AS MATERIALIZED (
+                    SELECT
+                        rs.session_id,
+                        rs.updated_at AS finish_accepted_at
+                    FROM run_session rs
+                    WHERE rs.session_id = :sessionId
+                      AND rs.type = 'NORMAL'
+                      AND rs.device_type = 'PHONE'
+                      AND rs.end_time IS NOT NULL
+                      AND rs.finish_payload_schema_version = 1
+                      AND rs.finish_payload_sha256 IS NOT NULL
+                      AND rs.reflection_wait_started_at IS NULL
+                    FOR UPDATE SKIP LOCKED
+                )
+                UPDATE run_session rs
+                SET reflection_wait_started_at = eligible.finish_accepted_at,
+                    reflection_deadline_at =
+                        eligible.finish_accepted_at + INTERVAL '30 minutes'
+                FROM eligible
+                WHERE rs.session_id = eligible.session_id
+                RETURNING rs.session_id
+                """)
+                .param("sessionId", sessionId)
+                .query(Long.class)
+                .optional()
+                .isPresent();
+    }
+
     public Optional<ReflectionView> findOwned(long authenticatedUserId, long sessionId) {
         return jdbc.sql("""
                 SELECT
