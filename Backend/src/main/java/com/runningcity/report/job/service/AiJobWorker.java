@@ -21,6 +21,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 public final class AiJobWorker {
+    private static final String LEGACY_INPUT_KIND = "V1_REPORT_COMPAT";
+    private static final String COACHING_INPUT_KIND = "RUN_COACHING_V1";
     private final String workerId;
     private final AiGenerationJobClaimRepository claimRepository;
     private final AiJobAttemptService attemptService;
@@ -64,7 +66,7 @@ public final class AiJobWorker {
         attemptService.markProviderCallStarted(claim, workerId, clock.instant());
         try {
             AiModelResult result = call(claim);
-            if ("RUN_COACHING_V1".equals(claim.inputKind())) {
+            if (COACHING_INPUT_KIND.equals(claim.inputKind())) {
                 if (result.coachingResult() == null) {
                     return finishFailure(claim, AiJobErrorCode.VALIDATION_DOMAIN);
                 }
@@ -88,6 +90,10 @@ public final class AiJobWorker {
     }
 
     private AiModelResult call(ClaimedJob claim) {
+        if (!LEGACY_INPUT_KIND.equals(claim.inputKind())
+                && !COACHING_INPUT_KIND.equals(claim.inputKind())) {
+            throw new AiModelFailure(AiModelFailure.Kind.PERMANENT);
+        }
         AiModelRequest request = new AiModelRequest(
                 claim.inputKind(),
                 claim.schemaVersion(),
