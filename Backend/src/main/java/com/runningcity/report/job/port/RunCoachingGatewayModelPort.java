@@ -1,0 +1,55 @@
+package com.runningcity.report.job.port;
+
+import com.runningcity.report.coaching.input.RunCoachingInputV1;
+import com.runningcity.report.coaching.provider.CoachingProviderRequestProjector;
+import com.runningcity.report.provider.ProviderFailureCode;
+import com.runningcity.report.provider.gateway.ProviderCallException;
+import com.runningcity.report.provider.gateway.ProviderCoachingGateway;
+import com.runningcity.report.provider.gateway.ProviderCoachingResult;
+
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Objects;
+
+/** Bridges the approved Spring-backed gateway without exposing its types to the worker. */
+public final class RunCoachingGatewayModelPort implements AiModelPort {
+    private final RunCoachingInputResolver resolver;
+    private final CoachingProviderRequestProjector projector;
+    private final ProviderCoachingGateway gateway;
+
+    public RunCoachingGatewayModelPort(
+            RunCoachingInputResolver resolver,
+            CoachingProviderRequestProjector projector,
+            ProviderCoachingGateway gateway
+    ) {
+        this.resolver = Objects.requireNonNull(resolver, "resolver");
+        this.projector = Objects.requireNonNull(projector, "projector");
+        this.gateway = Objects.requireNonNull(gateway, "gateway");
+    }
+
+    @Override
+    public AiModelResult generate(AiModelRequest request, Duration timeout) {
+        if (!"RUN_COACHING_V1".equals(request.inputKind())) {
+            throw new AiModelFailure(AiModelFailure.Kind.PERMANENT);
+        }
+        try {
+            RunCoachingInputV1 input = resolver.resolve(request);
+            String prompt = new String(projector.project(input).utf8(), StandardCharsets.UTF_8);
+            ProviderCoachingResult result = gateway.generate(input, prompt);
+            String model = result.metadata().model() == null ? "spring-ai-openai" : result.metadata().model();
+            return AiModelResult.coaching(model, result);
+        } catch (ProviderCallException failure) {
+            throw map(failure.failure().code());
+        }
+    }
+
+    private AiModelFailure map(ProviderFailureCode code) {
+        return switch (code) {
+            case TRANSPORT_TIMEOUT, HTTP_408 -> new AiModelFailure(AiModelFailure.Kind.TIMEOUT);
+            case HTTP_429 -> new AiModelFailure(AiModelFailure.Kind.RATE_LIMIT);
+            case HTTP_500, HTTP_502, HTTP_503, HTTP_504 -> new AiModelFailure(AiModelFailure.Kind.SERVER_5XX);
+            case TRANSPORT_CONNECTION -> new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
+            default -> new AiModelFailure(AiModelFailure.Kind.PERMANENT);
+        };
+    }
+}
