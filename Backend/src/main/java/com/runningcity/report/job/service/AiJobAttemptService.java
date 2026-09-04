@@ -4,6 +4,10 @@ import com.runningcity.report.job.domain.AiAttemptOutcome;
 import com.runningcity.report.job.domain.AiJobState;
 import com.runningcity.report.job.port.AiModelResult;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository.ClaimedJob;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.runningcity.report.coaching.output.RunCoachingOutputV1;
+import com.runningcity.report.provider.gateway.ProviderCoachingResult;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
@@ -13,6 +17,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 
 public class AiJobAttemptService {
+    private static final ObjectMapper JSON = new ObjectMapper();
     private final JdbcClient jdbcClient;
 
     public AiJobAttemptService(JdbcClient jdbcClient) {
@@ -134,6 +139,69 @@ public class AiJobAttemptService {
                 .orElseThrow(() -> new ConcurrencyFailureException(
                         "success completion lost lease or input identity"
                 ));
+    }
+
+    @Transactional
+    public AiJobState completeCoachingSuccess(
+            ClaimedJob claim, String workerId, AiModelResult result, Instant now
+    ) {
+        ProviderCoachingResult coaching = result.coachingResult();
+        if (coaching == null) throw new IllegalArgumentException("coaching result required");
+        RunCoachingOutputV1 output = coaching.output().output();
+        String evidence = json(output.report().evidenceRefs());
+        String proposal = output.proposal() == null ? null : json(output.proposal());
+        String reason = coaching.output().reportOnlyReason() == null ? null
+                : coaching.output().reportOnlyReason().name();
+        return jdbcClient.sql("""
+                WITH valid AS (
+                    SELECT job.job_id, attempt.attempt_id
+                    FROM ai_generation_job job
+                    JOIN ai_generation_attempt attempt ON attempt.job_id = job.job_id
+                    JOIN ai_generation_input input ON input.input_id = job.input_id
+                    WHERE job.job_id=:jobId AND job.job_type='RUN_COACHING_V1'
+                      AND input.input_kind='RUN_COACHING_V1' AND job.state='PROCESSING'
+                      AND job.lease_owner=:workerId AND job.lease_expires_at > :now
+                      AND job.input_id=:inputId AND job.attempt_count=:attemptNo
+                      AND attempt.attempt_id=:attemptId AND attempt.outcome IS NULL
+                      AND attempt.provider_call_count=1 AND input.schema_version=:schemaVersion
+                      AND input.canonical_sha256=:sha
+                    FOR UPDATE OF job, attempt
+                ), result_insert AS (
+                    INSERT INTO run_coaching_generation_result (
+                        job_id,input_id,output_schema_version,result_kind,report_text,
+                        report_evidence_refs,proposal,report_only_reason,model,input_tokens,
+                        output_tokens,total_tokens,latency_millis
+                    ) SELECT valid.job_id,:inputId,1,:resultKind,:reportText,
+                        CAST(:evidence AS jsonb),CAST(:proposal AS jsonb),:reason,:model,
+                        :inputTokens,:outputTokens,:totalTokens,:latency FROM valid
+                    ON CONFLICT (job_id) DO NOTHING RETURNING job_id
+                ), attempt_done AS (
+                    UPDATE ai_generation_attempt attempt SET
+                        outcome=CASE WHEN EXISTS (SELECT 1 FROM result_insert) THEN 'SUCCEEDED' ELSE 'FAILED_FINAL' END,
+                        error_code=CASE WHEN EXISTS (SELECT 1 FROM result_insert) THEN NULL ELSE 'COACHING_RESULT_ALREADY_EXISTS' END,
+                        finished_at=:now FROM valid WHERE attempt.attempt_id=valid.attempt_id RETURNING attempt.job_id
+                ), job_done AS (
+                    UPDATE ai_generation_job job SET
+                        state=CASE WHEN EXISTS (SELECT 1 FROM result_insert) THEN 'SUCCEEDED' ELSE 'FAILED_FINAL' END,
+                        last_error_code=CASE WHEN EXISTS (SELECT 1 FROM result_insert) THEN NULL ELSE 'COACHING_RESULT_ALREADY_EXISTS' END,
+                        completed_at=:now,next_attempt_at=NULL,lease_owner=NULL,lease_expires_at=NULL,updated_at=:now
+                    FROM attempt_done WHERE job.job_id=attempt_done.job_id RETURNING job.state
+                ) SELECT state FROM job_done
+                """).param("jobId", claim.jobId()).param("workerId", workerId)
+                .param("now", databaseTime(now)).param("inputId", claim.inputId())
+                .param("attemptNo", claim.attemptNo()).param("attemptId", claim.attemptId())
+                .param("schemaVersion", claim.schemaVersion()).param("sha", claim.canonicalSha256())
+                .param("resultKind", output.resultKind().name()).param("reportText", output.report().text())
+                .param("evidence", evidence).param("proposal", proposal).param("reason", reason)
+                .param("model", result.model()).param("inputTokens", coaching.metadata().inputTokens())
+                .param("outputTokens", coaching.metadata().outputTokens()).param("totalTokens", coaching.metadata().totalTokens())
+                .param("latency", coaching.metadata().latencyMillis()).query(String.class).optional()
+                .map(AiJobState::valueOf).orElseThrow(() -> new ConcurrencyFailureException("coaching completion lost lease or input identity"));
+    }
+
+    private String json(Object value) {
+        try { return JSON.writeValueAsString(value); }
+        catch (JsonProcessingException failure) { throw new IllegalStateException("coaching result serialization failed"); }
     }
 
     private void completeRetryable(

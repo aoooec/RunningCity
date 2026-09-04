@@ -64,6 +64,15 @@ public final class AiJobWorker {
         attemptService.markProviderCallStarted(claim, workerId, clock.instant());
         try {
             AiModelResult result = call(claim);
+            if ("RUN_COACHING_V1".equals(claim.inputKind())) {
+                if (result.coachingResult() == null) {
+                    return finishFailure(claim, AiJobErrorCode.VALIDATION_DOMAIN);
+                }
+                AiJobState completed = attemptService.completeCoachingSuccess(
+                        claim, workerId, result, clock.instant()
+                );
+                return completed == AiJobState.SUCCEEDED ? RunOutcome.SUCCEEDED : RunOutcome.FAILED_FINAL;
+            }
             if (result.content() == null || result.content().isBlank()) {
                 return finishFailure(claim, AiJobErrorCode.BLANK_RESPONSE);
             }
