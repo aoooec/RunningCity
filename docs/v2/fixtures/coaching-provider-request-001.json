@@ -1,0 +1,16 @@
+{
+  "request_kind": "RUN_COACHING_PROVIDER_REQUEST",
+  "schema_version": 1,
+  "prompt_version": "RUN_COACHING_PROMPT_V1",
+  "language": "ko-KR",
+  "allowed": [
+    "branch", "current_distance", "reflection", "prior_anchor_metres",
+    "envelope", "available_evidence_refs"
+  ],
+  "forbidden": [
+    "owner", "user", "session", "source", "input", "snapshot", "attempt",
+    "timestamp", "digest", "hash", "gps", "route", "heart_rate", "cadence",
+    "duration", "pace", "steps", "calories", "elevation", "reflection_note",
+    "profile", "auth", "credential"
+  ]
+}
