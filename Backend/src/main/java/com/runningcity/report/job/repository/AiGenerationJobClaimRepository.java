@@ -49,7 +49,7 @@ public class AiGenerationJobClaimRepository {
             SELECT claimed.job_id, inserted_attempt.attempt_id,
                    claimed.user_id, claimed.session_id, claimed.input_id,
                    inserted_attempt.attempt_no, claimed.max_attempts,
-                   input.schema_version, input.canonical_sha256,
+                   input.input_kind, input.schema_version, input.canonical_sha256,
                    input.canonical_payload::text AS canonical_payload
             FROM claimed
             JOIN inserted_attempt ON inserted_attempt.job_id = claimed.job_id
@@ -92,6 +92,7 @@ public class AiGenerationJobClaimRepository {
             long inputId,
             int attemptNo,
             int maxAttempts,
+            String inputKind,
             int schemaVersion,
             String canonicalSha256,
             String canonicalPayload

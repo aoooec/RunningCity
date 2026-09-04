@@ -80,7 +80,7 @@ public final class AiJobWorker {
 
     private AiModelResult call(ClaimedJob claim) {
         AiModelRequest request = new AiModelRequest(
-                "V1_REPORT_COMPAT",
+                claim.inputKind(),
                 claim.schemaVersion(),
                 claim.canonicalSha256(),
                 claim.canonicalPayload(),

@@ -8,7 +8,7 @@ public record AiModelRequest(
         int attemptNo
 ) {
     public AiModelRequest {
-        if (!"V1_REPORT_COMPAT".equals(inputKind)) {
+        if (!"V1_REPORT_COMPAT".equals(inputKind) && !"RUN_COACHING_V1".equals(inputKind)) {
             throw new IllegalArgumentException("unsupported input kind");
         }
         if (schemaVersion != 1 || canonicalSha256 == null
