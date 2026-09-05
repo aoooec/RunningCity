@@ -11,6 +11,7 @@ import { CoachingJourneyPanel } from "@/entities/coaching/ui/CoachingJourneyPane
 import type { ExperienceMode } from "@/entities/run/model/types";
 import { useActiveRunStore } from "@/features/running/model/useActiveRunStore";
 import { useAuthStore } from "@/features/auth/model/useAuthStore";
+import { presentCoachingEvaluation } from "@/entities/report/ui/coachingEvaluationPresentation";
 
 export default function ReportDetailPage() {
   const { sid } = useParams();
@@ -32,6 +33,9 @@ export default function ReportDetailPage() {
       lastFinished.sessionId === sessionId &&
       lastFinished.experienceMode === "COACHING_V1",
   );
+  const evaluationPresentation = data?.coachingEvaluation
+    ? presentCoachingEvaluation(data.coachingEvaluation)
+    : null;
 
   const bigDistance = useMemo(
     () => (s?.totalDistance ? (s.totalDistance / 1000).toFixed(2) : "-"),
@@ -92,11 +96,15 @@ export default function ReportDetailPage() {
         <ReportRouteMap geojson={data.route?.geojson} height={260} />
       </div>
 
-      {data.coachingEvaluation?.state === "EVALUATED" && (
+      {evaluationPresentation && (
         <div className="mt-4 rounded border border-cyan-700 p-3 text-sm">
-          {data.coachingEvaluation.completionStatus === "COMPLETED_BY_THIS_RUN" && "이 러닝으로 코칭 목표를 달성했어요."}
-          {data.coachingEvaluation.completionStatus === "ALREADY_COMPLETED" && "목표는 이전 러닝에서 이미 달성됐어요."}
-          {data.coachingEvaluation.completionStatus === "MISSION_REMAINS_ACTIVE" && "코칭 목표가 계속 진행 중이에요."}
+          {evaluationPresentation.target && (
+            <p className="mb-1 text-gray-400">목표 {evaluationPresentation.target}</p>
+          )}
+          <p>{evaluationPresentation.headline}</p>
+          {evaluationPresentation.detail && (
+            <p className="mt-1 text-gray-300">{evaluationPresentation.detail}</p>
+          )}
         </div>
       )}
 
