@@ -2,7 +2,12 @@ package com.runningcity.report.coaching.input;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runningcity.global.exception.BaseException;
+import com.runningcity.global.exception.CommonExceptionHandler;
 import com.runningcity.global.response.CommonResponseCode;
+import com.runningcity.auth.security.CurrentUser;
+import com.runningcity.report.dto.ReportDetailResponse;
+import com.runningcity.report.repository.ReportCoachingProjectionRepository;
+import com.runningcity.report.service.AiGenerationModeRouter;
 import com.runningcity.report.coaching.readiness.CoachingReadinessActivator;
 import com.runningcity.report.coaching.activation.CoachingSessionLaneRepository;
 import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
@@ -26,6 +31,7 @@ import com.runningcity.report.coaching.result.CoachingResultService;
 import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
 import com.runningcity.report.coaching.evaluation.MissionEvaluationRepository;
 import com.runningcity.report.coaching.evaluation.MissionEvaluationService;
+import com.runningcity.report.coaching.evaluation.MissionEvaluationAfterSnapshotAdapter;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
 import com.runningcity.report.coaching.output.ValidatedCoachingOutputV1;
 import com.runningcity.report.job.port.AiModelResult;
@@ -45,6 +51,15 @@ import com.runningcity.report.provider.gateway.ProviderCallException;
 import com.runningcity.report.provider.ProviderFailure;
 import com.runningcity.report.provider.ProviderFailureCode;
 import com.runningcity.report.provider.RetryAfterObservation;
+import com.runningcity.run.analysis.distance.DistanceSnapshotAfterCommitAdapter;
+import com.runningcity.run.analysis.distance.DistanceSnapshotMaterializer;
+import com.runningcity.run.analysis.distance.DistanceSnapshotRepository;
+import com.runningcity.run.controller.RunController;
+import com.runningcity.run.repository.RunNativeRepository;
+import com.runningcity.run.reflection.repository.JdbcRunReflectionRepository;
+import com.runningcity.run.reflection.service.ReflectionWaitStartAdapter;
+import com.runningcity.run.reflection.service.ReflectionWaitStarter;
+import com.runningcity.run.service.RunService;
 import com.runningcity.report.coaching.provider.CoachingProviderRequestProjector;
 import com.runningcity.report.job.config.AiRecoveryProperties;
 import com.runningcity.report.job.service.AiJobRetryPolicy;
@@ -56,11 +71,15 @@ import org.springframework.context.annotation.AnnotationConfigApplicationContext
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import javax.sql.DataSource;
 import java.time.Instant;
@@ -87,8 +106,61 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class CoachingInputDatabaseTest {
+
+    @Test
+    void emptyGpsPhoneFinishFlowsFromHttpToMissingEvaluationAndPublicReport()
+            throws Exception {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            SourceSet seed = fixture.currentWithoutAnchor(owner, 4_800L);
+            long seedInput = fixture.freezer.freezeIfReady(seed.sourceSetId()).orElseThrow();
+            long mission = fixture.activeMission(
+                    owner, seed.currentSessionId(), seedInput, 5_000L
+            );
+            long session = fixture.unfinishedBoundRun(owner, mission);
+
+            fixture.finishEmptyGpsThroughHttp(owner, session);
+
+            assertEquals(0L, fixture.countForSession("gps_points", session));
+            assertEquals(0L, fixture.countForSession("run_route", session));
+            assertEquals("MISSING", fixture.scalarString("""
+                    SELECT status FROM run_distance_analysis_snapshot
+                    WHERE source_session_id=:session
+                    """, session));
+            assertEquals("SOURCE_MISSING", fixture.scalarString("""
+                    SELECT reason FROM run_distance_analysis_snapshot
+                    WHERE source_session_id=:session
+                    """, session));
+            assertEquals("UNVERIFIABLE", fixture.scalarString("""
+                    SELECT outcome FROM run_coaching_mission_evaluation
+                    WHERE session_id=:session
+                    """, session));
+            assertEquals("DISTANCE_MISSING", fixture.scalarString("""
+                    SELECT outcome_reason FROM run_coaching_mission_evaluation
+                    WHERE session_id=:session
+                    """, session));
+            assertEquals("ACTIVE", fixture.scalarString("""
+                    SELECT status FROM run_coaching_mission WHERE mission_id=:session
+                    """, mission));
+
+            ReportDetailResponse.CoachingEvaluation evaluation =
+                    new ReportCoachingProjectionRepository(fixture.jdbc)
+                            .findDetail(owner, session);
+            assertEquals("EVALUATED", evaluation.state());
+            assertEquals("UNVERIFIABLE", evaluation.outcome());
+            assertEquals("DISTANCE_MISSING", evaluation.reason());
+            assertEquals("MISSION_REMAINS_ACTIVE", evaluation.completionStatus());
+            assertTrue(fixture.summaryGpsDerivedValuesAreNull(session));
+            assertEquals(60, fixture.duration(session));
+        }
+    }
 
     @Test
     void concurrentMetFactsPersistTwiceButCompleteMissionAndActionSourceOnce()
@@ -1223,6 +1295,110 @@ class CoachingInputDatabaseTest {
                     """).param("metres", metres).param("session", session)
                     .query(Long.class).single();
             return new Run(session, snapshot);
+        }
+
+        private long unfinishedBoundRun(long owner, long missionId) {
+            return jdbc.sql("""
+                    INSERT INTO run_session (
+                        user_id, type, device_type,
+                        coaching_generation_lane,
+                        coaching_selection_policy_version, coaching_selected_at,
+                        coaching_binding_contract_version,
+                        coaching_mission_at_start_id
+                    ) VALUES (
+                        :owner, 'NORMAL', 'PHONE',
+                        'COACHING_V1', 'RCV2-COACHING-ADMISSION-001', clock_timestamp(),
+                        'RCV2-COACHING-SESSION-BINDING-001', :mission
+                    ) RETURNING session_id
+                    """).param("owner", owner).param("mission", missionId)
+                    .query(Long.class).single();
+        }
+
+        private void finishEmptyGpsThroughHttp(long owner, long session) throws Exception {
+            DataSource dataSource = context.getBean(DataSource.class);
+            NamedParameterJdbcTemplate named = new NamedParameterJdbcTemplate(dataSource);
+            RunService service = new RunService(
+                    new RunNativeRepository(named),
+                    context.getBean(ObjectMapper.class),
+                    ignored -> { }
+            );
+            DistanceSnapshotMaterializer materializer = new DistanceSnapshotMaterializer(
+                    new DistanceSnapshotRepository(named)
+            );
+            DistanceSnapshotAfterCommitAdapter snapshots =
+                    new DistanceSnapshotAfterCommitAdapter(
+                            materializer,
+                            new MissionEvaluationAfterSnapshotAdapter(
+                                    context.getBean(MissionEvaluationService.class)
+                            ),
+                            ignored -> { }
+                    );
+            CurrentUser currentUser = mock(CurrentUser.class);
+            when(currentUser.requireUserId()).thenReturn(owner);
+            AiGenerationModeRouter router = mock(AiGenerationModeRouter.class);
+            RunController controller = new RunController(
+                    service,
+                    router,
+                    currentUser,
+                    snapshots,
+                    new ReflectionWaitStartAdapter(
+                            new ReflectionWaitStarter(
+                                    new JdbcRunReflectionRepository(jdbc)
+                            )
+                    )
+            );
+            MockMvc mvc = MockMvcBuilders.standaloneSetup(controller)
+                    .setControllerAdvice(new CommonExceptionHandler())
+                    .build();
+
+            mvc.perform(post("/sessions/{sid}/finish", session)
+                            .queryParam("userId", Long.toString(owner))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("""
+                                    {
+                                      "clientSecretKey": "empty-gps-fixture",
+                                      "startTime": 1700000000000,
+                                      "endTime": 1700000060000,
+                                      "summary": {
+                                        "totalSteps": null,
+                                        "totalDistance": null,
+                                        "totalCalories": null,
+                                        "avgHeartRate": null,
+                                        "duration": 60,
+                                        "avgCadence": null,
+                                        "avgPace": null,
+                                        "elevation": null
+                                      },
+                                      "gpsPoints": [],
+                                      "cadenceRecords": [],
+                                      "heartRateRecords": []
+                                    }
+                                    """))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.code").value("COMMON_2000"));
+        }
+
+        private long countForSession(String table, long session) {
+            return jdbc.sql("SELECT count(*) FROM " + table + " WHERE session_id=:session")
+                    .param("session", session).query(Long.class).single();
+        }
+
+        private String scalarString(String sql, long session) {
+            return jdbc.sql(sql).param("session", session).query(String.class).single();
+        }
+
+        private boolean summaryGpsDerivedValuesAreNull(long session) {
+            return jdbc.sql("""
+                    SELECT total_distance IS NULL
+                       AND avg_pace IS NULL
+                       AND elevation IS NULL
+                    FROM run_session WHERE session_id=:session
+                    """).param("session", session).query(Boolean.class).single();
+        }
+
+        private int duration(long session) {
+            return jdbc.sql("SELECT duration FROM run_session WHERE session_id=:session")
+                    .param("session", session).query(Integer.class).single();
         }
 
         private int inputSchema(long inputId) {

@@ -69,11 +69,11 @@ class RunRewardFailClosedDatabaseTest {
                 "SELECT total_distance FROM run_session WHERE session_id = :sessionId",
                 sessionId
         ));
-        assertEquals(1L, fixture.longValue(
+        assertEquals(2L, fixture.longValue(
                 "SELECT count(*) FROM gps_points WHERE session_id = :sessionId",
                 sessionId
         ));
-        assertEquals(0L, fixture.longValue(
+        assertEquals(1L, fixture.longValue(
                 "SELECT count(*) FROM run_route WHERE session_id = :sessionId",
                 sessionId
         ));
@@ -97,12 +97,20 @@ class RunRewardFailClosedDatabaseTest {
                 .summary(FinishRequest.Summary.builder()
                         .totalDistance(distance)
                         .build())
-                .gpsPoints(List.of(FinishRequest.GpsPoint.builder()
-                        .seq(1)
-                        .latitude(37.0)
-                        .longitude(127.0)
-                        .createdAt(1_700_000_000_000L)
-                        .build()))
+                .gpsPoints(List.of(
+                        FinishRequest.GpsPoint.builder()
+                                .seq(1)
+                                .latitude(37.0)
+                                .longitude(127.0)
+                                .createdAt(1_700_000_000_000L)
+                                .build(),
+                        FinishRequest.GpsPoint.builder()
+                                .seq(2)
+                                .latitude(37.001)
+                                .longitude(127.0)
+                                .createdAt(1_700_000_001_000L)
+                                .build()
+                ))
                 .cadenceRecords(List.of())
                 .heartRateRecords(List.of())
                 .rewards(rewards)

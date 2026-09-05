@@ -106,6 +106,7 @@ public class RunService {
         // ✅ GPS 검증 (null/빈 리스트는 validateGps 내부에서 그냥 통과)
         List<? extends com.runningcity.run.dto.common.GpsPointLike> gps = req.getGpsPoints();
         validateGps(gps);
+        clearUnverifiableRouteMetrics(req, gps);
 
         FinishPayloadV1Canonicalizer.CanonicalFinish canonical =
                 FinishPayloadV1Canonicalizer.canonicalize(req);
@@ -153,6 +154,16 @@ public class RunService {
 
         completionJobPort.onFinishedPhoneRun(sid);
         return FinishSessionOutcome.FIRST_APPLIED;
+    }
+
+    private void clearUnverifiableRouteMetrics(
+            FinishRequest request,
+            List<? extends com.runningcity.run.dto.common.GpsPointLike> gps
+    ) {
+        if (gps != null && gps.size() >= 2) return;
+        request.getSummary().setTotalDistance(null);
+        request.getSummary().setAvgPace(null);
+        request.getSummary().setElevation(null);
     }
 
     /** 워치 사후 동기화 업로드 */

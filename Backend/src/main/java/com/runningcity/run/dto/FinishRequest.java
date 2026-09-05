@@ -23,7 +23,7 @@ public class FinishRequest implements RunSessionPayload {
     @Valid private List<HeartRateRecord> heartRateRecords;
     @Valid private List<CadenceRecord> cadenceRecords;
 
-    @Valid @NotEmpty
+    @Valid @NotNull
     private List<GpsPoint> gpsPoints;
 
     // OPTIONAL: ENTRY(잡입)일 때만 내려올 수도 있음

@@ -14,6 +14,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -24,6 +25,24 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class RunFinishTerminalHttpTest {
+    @Test
+    void emptyGpsWithNullableUnmeasuredMetricsIsAccepted() throws Exception {
+        RunService service = mock(RunService.class);
+        AiGenerationModeRouter router = mock(AiGenerationModeRouter.class);
+        MockMvc mvc = mvc(service, router);
+        when(service.finishSession(anyLong(), anyLong(), any()))
+                .thenReturn(RunService.FinishSessionOutcome.FIRST_APPLIED);
+
+        mvc.perform(post("/sessions/11/finish?userId=7")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(emptyGpsPayload()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.code").value("COMMON_2000"));
+
+        verify(service).finishSession(eq(7L), eq(11L), any(FinishRequest.class));
+        verify(router).afterPhoneCompletion(eq(7L), eq(11L), any(FinishRequest.class));
+    }
+
     @Test
     void idempotentRetryReturnsTheExistingStandardSuccessAndSkipsRouter() throws Exception {
         RunService service = mock(RunService.class);
@@ -119,6 +138,29 @@ class RunFinishTerminalHttpTest {
                     {"seq":1,"cadence":170,"createdAt":1700000000000},
                     {"seq":1,"cadence":171,"createdAt":1700000001000}
                   ]
+                }
+                """;
+    }
+
+    private String emptyGpsPayload() {
+        return """
+                {
+                  "clientSecretKey": "empty-gps-fixture",
+                  "startTime": 1700000000000,
+                  "endTime": 1700000060000,
+                  "summary": {
+                    "totalSteps": null,
+                    "totalDistance": null,
+                    "totalCalories": null,
+                    "avgHeartRate": null,
+                    "duration": 60,
+                    "avgCadence": null,
+                    "avgPace": null,
+                    "elevation": null
+                  },
+                  "gpsPoints": [],
+                  "cadenceRecords": [],
+                  "heartRateRecords": []
                 }
                 """;
     }

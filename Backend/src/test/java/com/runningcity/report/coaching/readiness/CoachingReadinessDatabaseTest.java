@@ -186,7 +186,9 @@ class CoachingReadinessDatabaseTest {
     void failedInsertRollsBackAndNextScanRediscoversTheSource() {
         try (Fixture fixture = fixture()) {
             long owner = fixture.user();
-            Source source = fixture.source(owner, "SKIPPED_BY_USER", "MISSING");
+            Source source = fixture.sourceAtActivation(
+                    owner, "SKIPPED_BY_USER", "MISSING"
+            );
             fixture.installFailingSourceSetInsert();
 
             try {
@@ -329,6 +331,28 @@ class CoachingReadinessDatabaseTest {
 
         private Source source(long owner, String terminalReason, String status) {
             Instant waitStarted = Instant.now().plusSeconds(1);
+            return source(owner, terminalReason, status, waitStarted);
+        }
+
+        private Source sourceAtActivation(
+                long owner,
+                String terminalReason,
+                String status
+        ) {
+            return source(
+                    owner,
+                    terminalReason,
+                    status,
+                    activation().plusMillis(1)
+            );
+        }
+
+        private Source source(
+                long owner,
+                String terminalReason,
+                String status,
+                Instant waitStarted
+        ) {
             Instant deadline = waitStarted.plusSeconds(1800);
             Instant terminalAt = "TIMED_OUT".equals(terminalReason)
                     ? deadline.plusSeconds(1)

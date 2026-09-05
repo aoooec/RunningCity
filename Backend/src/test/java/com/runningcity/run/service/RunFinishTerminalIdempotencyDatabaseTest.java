@@ -31,6 +31,34 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class RunFinishTerminalIdempotencyDatabaseTest {
     @Test
+    void emptyGpsNullablePayloadFinishesAndIdenticalRetryIsANoOp() {
+        Fixture fixture = fixture();
+        long userId = fixture.insertUser(false);
+        long sessionId = fixture.insertUnfinishedSession(userId);
+        AtomicInteger completions = new AtomicInteger();
+        RunService service = fixture.service(ignored -> completions.incrementAndGet());
+        FinishRequest request = emptyGpsRequest("empty-first-transport-key");
+
+        assertEquals(
+                RunService.FinishSessionOutcome.FIRST_APPLIED,
+                fixture.finish(service, userId, sessionId, request)
+        );
+        String accepted = fixture.snapshot(sessionId);
+        request.setClientSecretKey("empty-retry-transport-key");
+        assertEquals(
+                RunService.FinishSessionOutcome.IDEMPOTENT_RETRY,
+                fixture.finish(service, userId, sessionId, request)
+        );
+
+        assertEquals(accepted, fixture.snapshot(sessionId));
+        assertEquals(1, completions.get());
+        assertEquals(0L, fixture.count("gps_points", sessionId));
+        assertEquals(0L, fixture.count("run_route", sessionId));
+        assertEquals(60, fixture.duration(sessionId));
+        assertTrue(fixture.summaryGpsDerivedValuesAreNull(sessionId));
+    }
+
+    @Test
     void identicalSequentialRetryReturnsSuccessOnceAndNeverMutatesAgain() {
         Fixture fixture = fixture();
         long userId = fixture.insertUser(false);
@@ -48,7 +76,7 @@ class RunFinishTerminalIdempotencyDatabaseTest {
         assertEquals(RunService.FinishSessionOutcome.IDEMPOTENT_RETRY, retry);
         assertEquals(accepted, fixture.snapshot(sessionId));
         assertEquals(1, completions.get());
-        assertEquals(1L, fixture.count("gps_points", sessionId));
+        assertEquals(2L, fixture.count("gps_points", sessionId));
         assertEquals(1, fixture.finishVersion(sessionId));
         assertTrue(fixture.finishHash(sessionId).matches("[0-9a-f]{64}"));
     }
@@ -129,7 +157,7 @@ class RunFinishTerminalIdempotencyDatabaseTest {
                 .filter(value -> value.outcome() == RunService.FinishSessionOutcome.IDEMPOTENT_RETRY)
                 .count());
         assertEquals(1, completions.get());
-        assertEquals(1L, fixture.count("gps_points", sessionId));
+        assertEquals(2L, fixture.count("gps_points", sessionId));
         assertEquals(4444.0, fixture.distance(sessionId));
     }
 
@@ -167,7 +195,7 @@ class RunFinishTerminalIdempotencyDatabaseTest {
         assertEquals(RunResponseCode.SESSION_FINALIZED, loser.failureCode());
         assertEquals(winner.distance(), fixture.distance(sessionId));
         assertEquals(1, completions.get());
-        assertEquals(1L, fixture.count("gps_points", sessionId));
+        assertEquals(2L, fixture.count("gps_points", sessionId));
     }
 
     @Test
@@ -195,6 +223,27 @@ class RunFinishTerminalIdempotencyDatabaseTest {
         assertEquals(1L, fixture.count("ai_generation_input", sessionId));
         assertEquals(1L, fixture.count("ai_generation_job", sessionId));
         assertTrue(fixture.aiPayload(sessionId).contains("\"total_distance_m\": 7777"));
+    }
+
+    @Test
+    void oneGpsPointIsPreservedButCannotCreateRouteDerivedSummary() {
+        Fixture fixture = fixture();
+        long userId = fixture.insertUser(false);
+        long sessionId = fixture.insertUnfinishedSession(userId);
+        AtomicInteger completions = new AtomicInteger();
+        RunService service = fixture.service(ignored -> completions.incrementAndGet());
+        FinishRequest request = request(1234.0, "one-point");
+        request.setGpsPoints(List.of(request.getGpsPoints().getFirst()));
+
+        assertEquals(
+                RunService.FinishSessionOutcome.FIRST_APPLIED,
+                fixture.finish(service, userId, sessionId, request)
+        );
+
+        assertEquals(1L, fixture.count("gps_points", sessionId));
+        assertEquals(0L, fixture.count("run_route", sessionId));
+        assertTrue(fixture.summaryGpsDerivedValuesAreNull(sessionId));
+        assertEquals(1, completions.get());
     }
 
     @Test
@@ -266,14 +315,38 @@ class RunFinishTerminalIdempotencyDatabaseTest {
                         .avgPace(360)
                         .elevation(10.0)
                         .build())
-                .gpsPoints(List.of(FinishRequest.GpsPoint.builder()
-                        .seq(1)
-                        .latitude(37.0)
-                        .longitude(127.0)
-                        .altitude(null)
-                        .speed(null)
-                        .createdAt(1_700_000_000_000L)
-                        .build()))
+                .gpsPoints(List.of(
+                        FinishRequest.GpsPoint.builder()
+                                .seq(1)
+                                .latitude(37.0)
+                                .longitude(127.0)
+                                .altitude(null)
+                                .speed(null)
+                                .createdAt(1_700_000_000_000L)
+                                .build(),
+                        FinishRequest.GpsPoint.builder()
+                                .seq(2)
+                                .latitude(37.001)
+                                .longitude(127.0)
+                                .altitude(null)
+                                .speed(null)
+                                .createdAt(1_700_000_001_000L)
+                                .build()
+                ))
+                .cadenceRecords(List.of())
+                .heartRateRecords(List.of())
+                .build();
+    }
+
+    private FinishRequest emptyGpsRequest(String clientKey) {
+        return FinishRequest.builder()
+                .clientSecretKey(clientKey)
+                .startTime(1_700_000_000_000L)
+                .endTime(1_700_000_060_000L)
+                .summary(FinishRequest.Summary.builder()
+                        .duration(60)
+                        .build())
+                .gpsPoints(List.of())
                 .cadenceRecords(List.of())
                 .heartRateRecords(List.of())
                 .build();
@@ -391,6 +464,20 @@ class RunFinishTerminalIdempotencyDatabaseTest {
             return jdbc.sql("""
                     SELECT total_distance FROM run_session WHERE session_id = :sessionId
                     """).param("sessionId", sessionId).query(Double.class).single();
+        }
+
+        private int duration(long sessionId) {
+            return jdbc.sql("SELECT duration FROM run_session WHERE session_id = :sessionId")
+                    .param("sessionId", sessionId).query(Integer.class).single();
+        }
+
+        private boolean summaryGpsDerivedValuesAreNull(long sessionId) {
+            return jdbc.sql("""
+                    SELECT total_distance IS NULL
+                       AND avg_pace IS NULL
+                       AND elevation IS NULL
+                    FROM run_session WHERE session_id = :sessionId
+                    """).param("sessionId", sessionId).query(Boolean.class).single();
         }
 
         private int finishVersion(long sessionId) {
