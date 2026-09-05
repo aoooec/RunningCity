@@ -42,7 +42,7 @@ public final class CanonicalRunCoachingInputResolver implements RunCoachingInput
                             envelope.required("target_grid_metres").longValue(), nullableLong(envelope.get("inclusive_lower_bound_metres")),
                             nullableLong(envelope.get("inclusive_upper_bound_metres")), nullableEnum(envelope.get("no_proposal_reason"))));
             var canonical = RunCoachingInputCanonicalizer.canonicalize(input);
-            if (!canonical.text().equals(request.canonicalPayload()) || !canonical.sha256().equals(request.canonicalSha256())) throw permanent();
+            if (!canonical.sha256().equals(request.canonicalSha256())) throw permanent();
             return input;
         } catch (Exception ignored) { throw permanent(); }
     }

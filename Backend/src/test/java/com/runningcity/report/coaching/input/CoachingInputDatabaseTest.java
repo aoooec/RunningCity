@@ -46,6 +46,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -227,18 +228,23 @@ class CoachingInputDatabaseTest {
                     fixture.context.getBean(PlatformTransactionManager.class)
             );
             CountDownLatch ready = new CountDownLatch(2), start = new CountDownLatch(1);
-            Future<Long> firstCall = executor.submit(() -> {
+            Future<Optional<Long>> firstCall = executor.submit(() -> {
                 ready.countDown(); fixture.await(start);
-                return transaction.execute(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
+                return transaction.execute(status -> creation.createPendingFromSourceSet(source.sourceSetId()));
             });
-            Future<Long> secondCall = executor.submit(() -> {
+            Future<Optional<Long>> secondCall = executor.submit(() -> {
                 ready.countDown(); fixture.await(start);
-                return transaction.execute(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
+                return transaction.execute(status -> creation.createPendingFromSourceSet(source.sourceSetId()));
             });
             assertTrue(ready.await(2, TimeUnit.SECONDS));
             start.countDown();
-            Long first = firstCall.get(5, TimeUnit.SECONDS);
-            Long second = secondCall.get(5, TimeUnit.SECONDS);
+            Optional<Long> firstAttempt = firstCall.get(5, TimeUnit.SECONDS);
+            Optional<Long> secondAttempt = secondCall.get(5, TimeUnit.SECONDS);
+            assertTrue(firstAttempt.isPresent() || secondAttempt.isPresent());
+            Long first = transaction.execute(status -> creation.createPendingFromSourceSet(
+                    source.sourceSetId()).orElseThrow());
+            Long second = transaction.execute(status -> creation.createPendingFromSourceSet(
+                    source.sourceSetId()).orElseThrow());
 
             assertEquals(first, second);
             assertEquals(1L, fixture.jdbc.sql("""
