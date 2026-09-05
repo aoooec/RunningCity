@@ -51,7 +51,8 @@ public class RunNativeRepository {
         VALUES (
             :uid, :type, :baseId, :device,
             :coachingLane, :coachingPolicy,
-            CASE WHEN :coachingLane IS NULL THEN NULL ELSE clock_timestamp() END
+            CASE WHEN CAST(:coachingLane AS varchar) IS NULL
+                 THEN NULL ELSE clock_timestamp() END
         )
         RETURNING session_id
         """;
