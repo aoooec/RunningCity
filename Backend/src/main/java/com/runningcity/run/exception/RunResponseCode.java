@@ -10,6 +10,8 @@ public enum RunResponseCode implements BaseResponseCode {
     // 4xx (클라이언트 오류)
     SESSION_NOT_FOUND        (HttpStatus.NOT_FOUND,           "RUN_4040", "세션을 찾을 수 없습니다."),
     SESSION_FINALIZED        (HttpStatus.CONFLICT,            "RUN_4091", "해당 세션은 이미 확정되어 업로드할 수 없습니다."),
+    OPEN_COACHING_SESSION_EXISTS(HttpStatus.CONFLICT,         "RUN_4092", "진행 중인 코칭 러닝이 이미 있습니다."),
+    COACHING_SESSION_TERMINAL_CONFLICT(HttpStatus.CONFLICT,   "RUN_4093", "코칭 러닝이 이미 다른 방식으로 종료되었습니다."),
     PAYLOAD_TOO_LARGE        (HttpStatus.PAYLOAD_TOO_LARGE,   "RUN_4130", "요청 본문이 1MB를 초과합니다."),
     TOO_MANY_REQUESTS        (HttpStatus.TOO_MANY_REQUESTS,   "RUN_4290", "요청이 과도합니다. 잠시 후 다시 시도하세요."),
 

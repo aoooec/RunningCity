@@ -63,14 +63,24 @@ public class RunService {
         CoachingAdmissionSelector.Selection selection = coachingAdmissionSelector.select(
                 userId, req.getType(), req.getDeviceType()
         ).orElse(null);
-        long sid = nativeRepository.createSession(
-                userId,
-                req.getType(),
-                req.getDeviceType(),
-                req.getBaseId(),
-                selection == null ? null : selection.lane(),
-                selection == null ? null : selection.policyVersion()
-        );
+        long sid;
+        if (selection == null) {
+            sid = nativeRepository.createSession(
+                    userId, req.getType(), req.getDeviceType(), req.getBaseId()
+            );
+        } else {
+            if (!nativeRepository.lockOwner(userId)) {
+                throw new BaseException(RunResponseCode.SESSION_NOT_FOUND);
+            }
+            if (nativeRepository.hasOpenSelectedSession(userId)) {
+                throw new BaseException(RunResponseCode.OPEN_COACHING_SESSION_EXISTS);
+            }
+            Long missionAtStartId = nativeRepository.findActiveCoachingMissionId(userId);
+            sid = nativeRepository.createSelectedSession(
+                    userId, req.getType(), req.getDeviceType(), req.getBaseId(),
+                    selection.lane(), selection.policyVersion(), missionAtStartId
+            );
+        }
 
         return CreateSessionResponse.builder().sessionId(sid).build();
     }

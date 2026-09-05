@@ -40,9 +40,11 @@ class AllowlistCoachingAdmissionSelectorTest {
     @Test
     void selectedLaneIsPersistedInTheOriginalSessionInsert() {
         RunNativeRepository repository = mock(RunNativeRepository.class);
-        when(repository.createSession(
+        when(repository.lockOwner(7L)).thenReturn(true);
+        when(repository.findActiveCoachingMissionId(7L)).thenReturn(null);
+        when(repository.createSelectedSession(
                 7L, "NORMAL", "PHONE", null,
-                "COACHING_V1", "RCV2-COACHING-ADMISSION-001"
+                "COACHING_V1", "RCV2-COACHING-ADMISSION-001", null
         )).thenReturn(11L);
         CoachingAdmissionSelector selector = (userId, type, device) ->
                 java.util.Optional.of(new CoachingAdmissionSelector.Selection(
@@ -60,9 +62,12 @@ class AllowlistCoachingAdmissionSelectorTest {
                 .build();
 
         assertEquals(11L, service.createSession(7L, request).getSessionId());
-        verify(repository).createSession(
+        verify(repository).lockOwner(7L);
+        verify(repository).hasOpenSelectedSession(7L);
+        verify(repository).findActiveCoachingMissionId(7L);
+        verify(repository).createSelectedSession(
                 7L, "NORMAL", "PHONE", null,
-                "COACHING_V1", "RCV2-COACHING-ADMISSION-001"
+                "COACHING_V1", "RCV2-COACHING-ADMISSION-001", null
         );
     }
 }

@@ -60,6 +60,70 @@ public class RunNativeRepository {
         return jdbc.queryForObject(sql, p, Long.class);
     }
 
+    public boolean lockOwner(long userId) {
+        Integer value = jdbc.queryForObject(
+                "SELECT 1 FROM users WHERE user_id = :uid FOR UPDATE",
+                new MapSqlParameterSource("uid", userId),
+                Integer.class
+        );
+        return value != null;
+    }
+
+    public boolean hasOpenSelectedSession(long userId) {
+        Boolean value = jdbc.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1
+                    FROM run_session
+                    WHERE user_id = :uid
+                      AND coaching_generation_lane = 'COACHING_V1'
+                      AND end_time IS NULL
+                      AND coaching_cancelled_at IS NULL
+                )
+                """, new MapSqlParameterSource("uid", userId), Boolean.class);
+        return Boolean.TRUE.equals(value);
+    }
+
+    public Long findActiveCoachingMissionId(long userId) {
+        List<Long> values = jdbc.queryForList("""
+                SELECT mission_id
+                FROM run_coaching_mission
+                WHERE owner_user_id = :uid AND status = 'ACTIVE'
+                """, new MapSqlParameterSource("uid", userId), Long.class);
+        return values.stream().findFirst().orElse(null);
+    }
+
+    public long createSelectedSession(
+            long userId,
+            String type,
+            String deviceType,
+            Long baseId,
+            String coachingLane,
+            String coachingSelectionPolicyVersion,
+            Long missionAtStartId
+    ) {
+        var parameters = new MapSqlParameterSource()
+                .addValue("uid", userId)
+                .addValue("type", type)
+                .addValue("device", deviceType)
+                .addValue("baseId", baseId)
+                .addValue("coachingLane", coachingLane)
+                .addValue("coachingPolicy", coachingSelectionPolicyVersion)
+                .addValue("missionAtStartId", missionAtStartId);
+        return jdbc.queryForObject("""
+                INSERT INTO run_session (
+                    user_id, type, base_id, device_type,
+                    coaching_generation_lane, coaching_selection_policy_version,
+                    coaching_selected_at, coaching_mission_at_start_id,
+                    coaching_binding_contract_version
+                ) VALUES (
+                    :uid, :type, :baseId, :device,
+                    :coachingLane, :coachingPolicy, clock_timestamp(),
+                    :missionAtStartId, 'RCV2-COACHING-SESSION-BINDING-001'
+                )
+                RETURNING session_id
+                """, parameters, Long.class);
+    }
+
 
     /** run_session upsert + summary/json 저장 → session_id 반환 */
     /** run_session upsert + summary/json 저장 → session_id 반환 */
@@ -278,10 +342,13 @@ public class RunNativeRepository {
                 .addValue("finishSha256", finishSha256);
 
         String sql = """
-        WITH locked AS MATERIALIZED (
-          SELECT end_time, finish_payload_schema_version, finish_payload_sha256
-          FROM run_session
-          WHERE session_id = :sid AND user_id = :uid
+        WITH owner_lock AS MATERIALIZED (
+          SELECT user_id FROM users WHERE user_id = :uid FOR UPDATE
+        ), locked AS MATERIALIZED (
+          SELECT rs.end_time, rs.finish_payload_schema_version,
+                 rs.finish_payload_sha256
+          FROM run_session rs, owner_lock
+          WHERE rs.session_id = :sid AND rs.user_id = :uid
           FOR UPDATE
         ),
         upd AS (
@@ -307,6 +374,7 @@ public class RunNativeRepository {
             finish_payload_schema_version = :finishVersion,
             finish_payload_sha256 = :finishSha256
           WHERE rs.session_id = :sid AND rs.user_id = :uid
+            AND rs.coaching_cancelled_at IS NULL
             AND EXISTS (
               SELECT 1 FROM locked WHERE end_time IS NULL
             )
