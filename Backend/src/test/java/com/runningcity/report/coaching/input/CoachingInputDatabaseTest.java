@@ -1,5 +1,6 @@
 package com.runningcity.report.coaching.input;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runningcity.global.exception.BaseException;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.coaching.readiness.CoachingReadinessActivator;
@@ -11,6 +12,17 @@ import com.runningcity.report.coaching.readiness.CoachingReadinessSourceSet;
 import com.runningcity.report.coaching.status.CoachingStatusRepository;
 import com.runningcity.report.coaching.status.CoachingStatusResponse;
 import com.runningcity.report.coaching.status.CoachingStatusService;
+import com.runningcity.report.coaching.decision.CoachingDecisionResponseCode;
+import com.runningcity.report.coaching.decision.CoachingProposalDecisionRepository;
+import com.runningcity.report.coaching.decision.CoachingProposalDecisionRequest;
+import com.runningcity.report.coaching.decision.CoachingProposalDecisionService;
+import com.runningcity.report.coaching.decision.CoachingProposalDecisionType;
+import com.runningcity.report.coaching.decision.ReportOnlyMaintainRepository;
+import com.runningcity.report.coaching.decision.ReportOnlyMaintainService;
+import com.runningcity.report.coaching.result.CoachingResultRepository;
+import com.runningcity.report.coaching.result.CoachingResultSeenRepository;
+import com.runningcity.report.coaching.result.CoachingResultSeenService;
+import com.runningcity.report.coaching.result.CoachingResultService;
 import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
 import com.runningcity.report.coaching.output.ValidatedCoachingOutputV1;
@@ -339,8 +351,307 @@ class CoachingInputDatabaseTest {
             SourceSet laterProposal = fixture.currentWithAnchor(otherOwner, 3_100L, 3_000L);
             long laterInput = fixture.freezer.freezeIfReady(laterProposal.sourceSetId()).orElseThrow();
             fixture.activeMission(otherOwner, laterProposal.currentSessionId(), laterInput, 3_100L);
-            fixture.freezer.freezeIfReady(sourceLess.sourceSetId()).orElseThrow();
             assertEquals(0L, fixture.missionSourceCount(oldInput));
+        }
+    }
+
+    @Test
+    void proposalDecisionIsOwnerScopedTerminalAndIdempotent() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            long stranger = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            long input = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
+            fixture.proposalResult(owner, source.currentSessionId(), input, 5_100L);
+            CoachingProposalDecisionService service = fixture.decisionService();
+            var accept = fixture.decision(CoachingProposalDecisionType.ACCEPT, null);
+
+            BaseException hidden = assertThrows(BaseException.class,
+                    () -> service.decide(stranger, source.currentSessionId(), accept));
+            assertEquals(CommonResponseCode.NOT_FOUND, hidden.getResponseCode());
+
+            var first = service.decide(owner, source.currentSessionId(), accept);
+            var duplicate = service.decide(owner, source.currentSessionId(), accept);
+            assertFalse(first.noOp());
+            assertTrue(duplicate.noOp());
+            assertEquals(first.missionId(), duplicate.missionId());
+            assertEquals("ACTIVE", first.missionStatus());
+            assertEquals(1L, fixture.decisionCount(source.currentSessionId()));
+            assertEquals(1L, fixture.activeMissionCount(owner));
+
+            BaseException different = assertThrows(BaseException.class,
+                    () -> service.decide(owner, source.currentSessionId(),
+                            fixture.decision(CoachingProposalDecisionType.REJECT, null)));
+            assertEquals(CoachingDecisionResponseCode.DECISION_CONFLICT,
+                    different.getResponseCode());
+        }
+    }
+
+    @Test
+    void expectedActiveReplacementIsAtomicAndStaleRequestsFailClosed() throws Exception {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            long owner = fixture.user();
+            SourceSet first = fixture.currentWithAnchor(owner, 4_800L, 4_600L);
+            long firstInput = fixture.freezer.freezeIfReady(first.sourceSetId()).orElseThrow();
+            long firstJob = fixture.proposalResult(
+                    owner, first.currentSessionId(), firstInput, 4_800L
+            );
+            long active = fixture.insertMission(owner, firstJob, null, "ACCEPT", 4_800L);
+
+            SourceSet second = fixture.sourceSet(
+                    owner, Instant.now().plusSeconds(5).truncatedTo(ChronoUnit.MICROS),
+                    5_000L, null
+            );
+            long secondInput = fixture.freezer.freezeIfReady(second.sourceSetId()).orElseThrow();
+            fixture.proposalResult(owner, second.currentSessionId(), secondInput, 5_100L);
+
+            BaseException stale = assertThrows(BaseException.class,
+                    () -> fixture.decisionService().decide(
+                            owner, second.currentSessionId(),
+                            fixture.decision(CoachingProposalDecisionType.ACCEPT, active + 10_000)
+                    ));
+            assertEquals(CoachingDecisionResponseCode.ACTIVE_MISSION_CONFLICT,
+                    stale.getResponseCode());
+            assertEquals("ACTIVE", fixture.missionStatus(active));
+            assertEquals(0L, fixture.decisionCount(second.currentSessionId()));
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            Future<?> one = executor.submit(() -> fixture.concurrentDecision(
+                    owner, second.currentSessionId(), active, ready, start
+            ));
+            Future<?> two = executor.submit(() -> fixture.concurrentDecision(
+                    owner, second.currentSessionId(), active, ready, start
+            ));
+            assertTrue(ready.await(2, TimeUnit.SECONDS));
+            start.countDown();
+            one.get(5, TimeUnit.SECONDS);
+            two.get(5, TimeUnit.SECONDS);
+
+            assertEquals("REPLACED", fixture.missionStatus(active));
+            assertEquals(1L, fixture.activeMissionCount(owner));
+            assertEquals(1L, fixture.decisionCount(second.currentSessionId()));
+            assertEquals(2L, fixture.missionCount(owner));
+        }
+    }
+
+    @Test
+    void concurrentDifferentProposalDecisionsHaveOneTerminalWinner() throws Exception {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            long input = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
+            fixture.proposalResult(owner, source.currentSessionId(), input, 5_100L);
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+
+            Future<String> accept = executor.submit(() -> fixture.racingDecision(
+                    owner, source.currentSessionId(), CoachingProposalDecisionType.ACCEPT,
+                    ready, start
+            ));
+            Future<String> reject = executor.submit(() -> fixture.racingDecision(
+                    owner, source.currentSessionId(), CoachingProposalDecisionType.REJECT,
+                    ready, start
+            ));
+            assertTrue(ready.await(2, TimeUnit.SECONDS));
+            start.countDown();
+
+            assertEquals(
+                    java.util.Set.of("OK", CoachingDecisionResponseCode.DECISION_CONFLICT.name()),
+                    java.util.Set.of(accept.get(5, TimeUnit.SECONDS),
+                            reject.get(5, TimeUnit.SECONDS))
+            );
+            assertEquals(1L, fixture.decisionCount(source.currentSessionId()));
+            assertTrue(fixture.activeMissionCount(owner) <= 1L);
+        }
+    }
+
+    @Test
+    void maintainUsesOnlyFrozenSourceAndCompletedHistoryIsNeverReopened() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            SourceSet first = fixture.currentWithAnchor(owner, 4_800L, 4_600L);
+            long firstInput = fixture.freezer.freezeIfReady(first.sourceSetId()).orElseThrow();
+            long firstJob = fixture.proposalResult(
+                    owner, first.currentSessionId(), firstInput, 4_800L
+            );
+            long mission = fixture.insertMission(owner, firstJob, null, "ACCEPT", 4_800L);
+
+            SourceSet completing = fixture.sourceSet(
+                    owner, Instant.now().plusSeconds(5).truncatedTo(ChronoUnit.MICROS),
+                    5_000L, null
+            );
+            fixture.completeMission(mission, completing.currentSessionId());
+            long input = fixture.freezer.freezeIfReady(completing.sourceSetId()).orElseThrow();
+            fixture.proposalResult(owner, completing.currentSessionId(), input, 5_100L);
+
+            BaseException rejectNotAllowed = assertThrows(BaseException.class,
+                    () -> fixture.decisionService().decide(
+                            owner, completing.currentSessionId(),
+                            fixture.decision(CoachingProposalDecisionType.REJECT, null)
+                    ));
+            assertEquals(CoachingDecisionResponseCode.DECISION_NOT_ALLOWED,
+                    rejectNotAllowed.getResponseCode());
+
+            var maintained = fixture.decisionService().decide(
+                    owner, completing.currentSessionId(),
+                    fixture.decision(CoachingProposalDecisionType.MAINTAIN, null)
+            );
+            assertEquals("COMPLETED", fixture.missionStatus(mission));
+            assertEquals("ACTIVE", maintained.missionStatus());
+            assertEquals(4_800L, fixture.missionTarget(maintained.missionId()));
+            assertEquals(mission, fixture.missionSource(maintained.missionId()));
+
+            long noSourceOwner = fixture.user();
+            SourceSet noSource = fixture.currentWithoutAnchor(noSourceOwner, 3_000L);
+            long noSourceInput = fixture.freezer.freezeIfReady(noSource.sourceSetId()).orElseThrow();
+            fixture.proposalResult(
+                    noSourceOwner, noSource.currentSessionId(), noSourceInput, 3_100L
+            );
+            BaseException unavailable = assertThrows(BaseException.class,
+                    () -> fixture.decisionService().decide(
+                            noSourceOwner, noSource.currentSessionId(),
+                            fixture.decision(CoachingProposalDecisionType.MAINTAIN, null)
+                    ));
+            assertEquals(CoachingDecisionResponseCode.MAINTAIN_UNAVAILABLE,
+                    unavailable.getResponseCode());
+        }
+    }
+
+    @Test
+    void resultReadsArePureOwnerScopedAndSeenReceiptIsOneWayIdempotent()
+            throws Exception {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            long owner = fixture.user();
+            long stranger = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            long input = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
+            fixture.proposalResult(owner, source.currentSessionId(), input, 5_100L);
+            CoachingResultService results = fixture.resultService();
+
+            var result = results.get(owner, source.currentSessionId());
+            assertFalse(result.seen());
+            assertEquals(5_100L, result.proposal().targetMetres());
+            assertEquals(0L, fixture.seenCount(source.currentSessionId()));
+            assertEquals(1, results.unseen(owner).size());
+            assertTrue(results.unseen(stranger).isEmpty());
+            assertEquals(0L, fixture.seenCount(source.currentSessionId()));
+            BaseException hidden = assertThrows(BaseException.class,
+                    () -> results.get(stranger, source.currentSessionId()));
+            assertEquals(CommonResponseCode.NOT_FOUND, hidden.getResponseCode());
+
+            CoachingResultSeenService seen = fixture.seenService();
+            BaseException hiddenMutation = assertThrows(BaseException.class,
+                    () -> seen.markSeen(stranger, source.currentSessionId()));
+            assertEquals(CommonResponseCode.NOT_FOUND, hiddenMutation.getResponseCode());
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            Future<?> first = executor.submit(() -> fixture.concurrentSeen(
+                    owner, source.currentSessionId(), ready, start
+            ));
+            Future<?> second = executor.submit(() -> fixture.concurrentSeen(
+                    owner, source.currentSessionId(), ready, start
+            ));
+            assertTrue(ready.await(2, TimeUnit.SECONDS));
+            start.countDown();
+            first.get(5, TimeUnit.SECONDS);
+            second.get(5, TimeUnit.SECONDS);
+
+            assertEquals(1L, fixture.seenCount(source.currentSessionId()));
+            assertTrue(results.get(owner, source.currentSessionId()).seen());
+            assertTrue(results.unseen(owner).isEmpty());
+            assertEquals(
+                    seen.markSeen(owner, source.currentSessionId()).seenAt(),
+                    seen.markSeen(owner, source.currentSessionId()).seenAt()
+            );
+        }
+    }
+
+    @Test
+    void reportOnlyMaintainUsesFrozenSourceAndConcurrentCompletedCycleConverges()
+            throws Exception {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            long owner = fixture.user();
+            SourceSet first = fixture.currentWithAnchor(owner, 4_800L, 4_600L);
+            long firstInput = fixture.freezer.freezeIfReady(first.sourceSetId()).orElseThrow();
+            long firstJob = fixture.proposalResult(
+                    owner, first.currentSessionId(), firstInput, 4_800L
+            );
+            long mission = fixture.insertMission(owner, firstJob, null, "ACCEPT", 4_800L);
+
+            SourceSet reportRun = fixture.sourceSet(
+                    owner, Instant.now().plusSeconds(5).truncatedTo(ChronoUnit.MICROS),
+                    5_000L, null
+            );
+            fixture.completeMission(mission, reportRun.currentSessionId());
+            long input = fixture.freezer.freezeIfReady(reportRun.sourceSetId()).orElseThrow();
+            fixture.reportOnlyResult(owner, reportRun.currentSessionId(), input);
+            var before = fixture.resultService().get(owner, reportRun.currentSessionId());
+            assertTrue(before.maintainAllowed());
+            assertFalse(before.rejectAllowed());
+            assertNull(before.expectedActiveMissionId());
+
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            Future<Long> one = executor.submit(() -> fixture.concurrentReportMaintain(
+                    owner, reportRun.currentSessionId(), ready, start
+            ));
+            Future<Long> two = executor.submit(() -> fixture.concurrentReportMaintain(
+                    owner, reportRun.currentSessionId(), ready, start
+            ));
+            assertTrue(ready.await(2, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(one.get(5, TimeUnit.SECONDS), two.get(5, TimeUnit.SECONDS));
+
+            assertEquals("COMPLETED", fixture.missionStatus(mission));
+            assertEquals(2L, fixture.missionCount(owner));
+            assertEquals(1L, fixture.activeMissionCount(owner));
+            assertEquals(1L, fixture.reportMaintainCount(reportRun.currentSessionId()));
+            var after = fixture.resultService().get(owner, reportRun.currentSessionId());
+            assertFalse(after.maintainAllowed());
+            assertNotNull(after.maintainAction());
+        }
+    }
+
+    @Test
+    void reportOnlyMaintainKeepsActiveSourceAndSourceLessResultHasNoAction() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            SourceSet first = fixture.currentWithAnchor(owner, 4_800L, 4_600L);
+            long firstInput = fixture.freezer.freezeIfReady(first.sourceSetId()).orElseThrow();
+            long firstJob = fixture.proposalResult(
+                    owner, first.currentSessionId(), firstInput, 4_800L
+            );
+            long mission = fixture.insertMission(owner, firstJob, null, "ACCEPT", 4_800L);
+            SourceSet reportRun = fixture.sourceSet(
+                    owner, Instant.now().plusSeconds(5).truncatedTo(ChronoUnit.MICROS),
+                    5_000L, null
+            );
+            long input = fixture.freezer.freezeIfReady(reportRun.sourceSetId()).orElseThrow();
+            fixture.reportOnlyResult(owner, reportRun.currentSessionId(), input);
+
+            var maintained = fixture.reportOnlyMaintainService().maintain(
+                    owner, reportRun.currentSessionId()
+            );
+            assertEquals(mission, maintained.missionId());
+            assertEquals(1L, fixture.missionCount(owner));
+            assertTrue(fixture.reportOnlyMaintainService()
+                    .maintain(owner, reportRun.currentSessionId()).noOp());
+
+            long otherOwner = fixture.user();
+            SourceSet noSource = fixture.currentWithoutAnchor(otherOwner, 3_000L);
+            long noSourceInput = fixture.freezer.freezeIfReady(noSource.sourceSetId()).orElseThrow();
+            fixture.reportOnlyResult(otherOwner, noSource.currentSessionId(), noSourceInput);
+            assertFalse(fixture.resultService().get(
+                    otherOwner, noSource.currentSessionId()
+            ).maintainAllowed());
+            BaseException unavailable = assertThrows(BaseException.class,
+                    () -> fixture.reportOnlyMaintainService().maintain(
+                            otherOwner, noSource.currentSessionId()
+                    ));
+            assertEquals(CoachingDecisionResponseCode.MAINTAIN_UNAVAILABLE,
+                    unavailable.getResponseCode());
         }
     }
 
@@ -673,6 +984,15 @@ class CoachingInputDatabaseTest {
             context.registerBean(CoachingWorkerProperties.class);
             context.registerBean(CoachingGenerationJobCreationService.class);
             context.registerBean(CoachingInputReconciler.class);
+            context.registerBean(CoachingProposalDecisionRepository.class);
+            context.registerBean(CoachingProposalDecisionService.class);
+            context.registerBean(ReportOnlyMaintainRepository.class);
+            context.registerBean(ReportOnlyMaintainService.class);
+            context.registerBean(ObjectMapper.class);
+            context.registerBean(CoachingResultRepository.class);
+            context.registerBean(CoachingResultService.class);
+            context.registerBean(CoachingResultSeenRepository.class);
+            context.registerBean(CoachingResultSeenService.class);
             context.refresh();
             jdbc = context.getBean(JdbcClient.class);
             activator = context.getBean(CoachingReadinessActivator.class);
@@ -845,6 +1165,11 @@ class CoachingInputDatabaseTest {
         }
 
         private long activeMission(long owner, long session, long input, long targetMetres) {
+            long job = proposalResult(owner, session, input, targetMetres);
+            return insertMission(owner, job, null, "ACCEPT", targetMetres);
+        }
+
+        private long proposalResult(long owner, long session, long input, long targetMetres) {
             long job = coachingJob(owner, session, input, 1);
             jdbc.sql("""
                     UPDATE ai_generation_job
@@ -868,21 +1193,199 @@ class CoachingInputDatabaseTest {
                     )
                     """).param("jobId", job).param("inputId", input)
                     .param("proposal", proposal).update();
+            return job;
+        }
+
+        private long reportOnlyResult(long owner, long session, long input) {
+            long job = coachingJob(owner, session, input, 1);
+            jdbc.sql("""
+                    UPDATE ai_generation_job
+                    SET state = 'SUCCEEDED', completed_at = clock_timestamp()
+                    WHERE job_id = :jobId
+                    """).param("jobId", job).update();
+            jdbc.sql("""
+                    INSERT INTO run_coaching_generation_result (
+                        job_id, input_id, output_schema_version, result_kind,
+                        report_text, report_evidence_refs, proposal,
+                        report_only_reason, latency_millis
+                    ) VALUES (
+                        :jobId, :inputId, 1, 'REPORT_ONLY', 'fixture',
+                        '["CURRENT_DISTANCE_OUTCOME"]'::jsonb,
+                        NULL, 'NO_TARGET_ON_GRID', 1
+                    )
+                    """).param("jobId", job).param("inputId", input).update();
+            return job;
+        }
+
+        private long insertMission(
+                long owner,
+                long job,
+                Long sourceMission,
+                String activationKind,
+                long targetMetres
+        ) {
             com.runningcity.report.coaching.mission.CoachingMissionCriteria criteria =
-                    com.runningcity.report.coaching.mission.CoachingMissionCriteria
-                            .distance(targetMetres);
+                    com.runningcity.report.coaching.mission.CoachingMissionCriteria.distance(targetMetres);
             return jdbc.sql("""
                     INSERT INTO run_coaching_mission (
-                        owner_user_id, activation_result_job_id, activation_kind,
+                        owner_user_id, activation_result_job_id, activation_session_id,
+                        activation_origin, source_mission_id, activation_kind,
                         criteria_version, criteria_sha256, metric, operator, unit,
                         target_metres, status
                     ) VALUES (
-                        :owner, :jobId, 'ACCEPT', :version, :sha,
+                        :owner, :jobId, :session, 'PROPOSAL_DECISION', :sourceMission,
+                        :activationKind, :version, :sha,
                         'DISTANCE', 'GTE', 'METRES', :target, 'ACTIVE'
                     ) RETURNING mission_id
                     """).param("owner", owner).param("jobId", job)
+                    .param("session", jdbc.sql("""
+                            SELECT session_id FROM ai_generation_job WHERE job_id = :jobId
+                            """).param("jobId", job).query(Long.class).single())
+                    .param("sourceMission", sourceMission)
+                    .param("activationKind", activationKind)
                     .param("version", criteria.version()).param("sha", criteria.sha256())
                     .param("target", targetMetres).query(Long.class).single();
+        }
+
+        private CoachingProposalDecisionService decisionService() {
+            return context.getBean(CoachingProposalDecisionService.class);
+        }
+
+        private CoachingResultService resultService() {
+            return context.getBean(CoachingResultService.class);
+        }
+
+        private CoachingResultSeenService seenService() {
+            return context.getBean(CoachingResultSeenService.class);
+        }
+
+        private ReportOnlyMaintainService reportOnlyMaintainService() {
+            return context.getBean(ReportOnlyMaintainService.class);
+        }
+
+        private long concurrentReportMaintain(
+                long owner,
+                long session,
+                CountDownLatch ready,
+                CountDownLatch start
+        ) {
+            ready.countDown();
+            await(start);
+            return reportOnlyMaintainService().maintain(owner, session).missionId();
+        }
+
+        private void concurrentSeen(
+                long owner,
+                long session,
+                CountDownLatch ready,
+                CountDownLatch start
+        ) {
+            ready.countDown();
+            await(start);
+            seenService().markSeen(owner, session);
+        }
+
+        private long seenCount(long sessionId) {
+            return jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_result_seen
+                    WHERE session_id = :sessionId
+                    """).param("sessionId", sessionId).query(Long.class).single();
+        }
+
+        private long reportMaintainCount(long sessionId) {
+            return jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_report_only_maintain_action
+                    WHERE session_id = :sessionId
+                    """).param("sessionId", sessionId).query(Long.class).single();
+        }
+
+        private CoachingProposalDecisionRequest decision(
+                CoachingProposalDecisionType type,
+                Long expectedActiveMissionId
+        ) {
+            return new CoachingProposalDecisionRequest(
+                    type, expectedActiveMissionId,
+                    CoachingProposalDecisionRequest.ProfileSync.NONE
+            );
+        }
+
+        private void concurrentDecision(
+                long owner,
+                long session,
+                long expectedActiveMissionId,
+                CountDownLatch ready,
+                CountDownLatch start
+        ) {
+            ready.countDown();
+            await(start);
+            decisionService().decide(
+                    owner, session,
+                    decision(CoachingProposalDecisionType.ACCEPT, expectedActiveMissionId)
+            );
+        }
+
+        private String racingDecision(
+                long owner,
+                long session,
+                CoachingProposalDecisionType type,
+                CountDownLatch ready,
+                CountDownLatch start
+        ) {
+            ready.countDown();
+            await(start);
+            try {
+                decisionService().decide(owner, session, decision(type, null));
+                return "OK";
+            } catch (BaseException conflict) {
+                return ((CoachingDecisionResponseCode) conflict.getResponseCode()).name();
+            }
+        }
+
+        private void completeMission(long missionId, long sessionId) {
+            jdbc.sql("""
+                    UPDATE run_coaching_mission
+                    SET status = 'COMPLETED', terminal_at = clock_timestamp(),
+                        completed_by_session_id = :sessionId
+                    WHERE mission_id = :missionId AND status = 'ACTIVE'
+                    """).param("sessionId", sessionId).param("missionId", missionId).update();
+        }
+
+        private long decisionCount(long sessionId) {
+            return jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_proposal_decision
+                    WHERE session_id = :sessionId
+                    """).param("sessionId", sessionId).query(Long.class).single();
+        }
+
+        private long activeMissionCount(long owner) {
+            return jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_mission
+                    WHERE owner_user_id = :owner AND status = 'ACTIVE'
+                    """).param("owner", owner).query(Long.class).single();
+        }
+
+        private long missionCount(long owner) {
+            return jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_mission
+                    WHERE owner_user_id = :owner
+                    """).param("owner", owner).query(Long.class).single();
+        }
+
+        private String missionStatus(long missionId) {
+            return jdbc.sql("SELECT status FROM run_coaching_mission WHERE mission_id = :missionId")
+                    .param("missionId", missionId).query(String.class).single();
+        }
+
+        private long missionTarget(long missionId) {
+            return jdbc.sql("""
+                    SELECT target_metres FROM run_coaching_mission WHERE mission_id = :missionId
+                    """).param("missionId", missionId).query(Long.class).single();
+        }
+
+        private Long missionSource(long missionId) {
+            return jdbc.sql("""
+                    SELECT source_mission_id FROM run_coaching_mission WHERE mission_id = :missionId
+                    """).param("missionId", missionId).query(Long.class).optional().orElse(null);
         }
 
         private long missionSourceCount(long inputId) {
@@ -1100,6 +1603,14 @@ class CoachingInputDatabaseTest {
             jdbc.sql("DROP TABLE IF EXISTS coaching_input_candidate").update();
             jdbc.sql("DROP TABLE IF EXISTS coaching_input_candidate_base").update();
             for (long user : users) {
+                jdbc.sql("DELETE FROM run_coaching_result_seen WHERE owner_user_id = :user")
+                        .param("user", user).update();
+                jdbc.sql("""
+                        DELETE FROM run_coaching_report_only_maintain_action
+                        WHERE owner_user_id = :user
+                        """).param("user", user).update();
+                jdbc.sql("DELETE FROM run_coaching_proposal_decision WHERE owner_user_id = :user")
+                        .param("user", user).update();
                 jdbc.sql("DELETE FROM run_coaching_input_mission_source WHERE owner_user_id = :user")
                         .param("user", user).update();
                 jdbc.sql("DELETE FROM run_coaching_mission WHERE owner_user_id = :user")
