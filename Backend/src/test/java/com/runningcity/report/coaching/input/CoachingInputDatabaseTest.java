@@ -299,6 +299,52 @@ class CoachingInputDatabaseTest {
     }
 
     @Test
+    void newlyCreatedInputFreezesEligibleActiveMissionButExistingInputIsNeverBackfilled() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+
+            SourceSet first = fixture.currentWithAnchor(owner, 4_800L, 4_600L);
+            long firstInput = fixture.freezer.freezeIfReady(first.sourceSetId()).orElseThrow();
+            long sourceMission = fixture.activeMission(
+                    owner, first.currentSessionId(), firstInput, 4_800L
+            );
+
+            SourceSet withSource = fixture.sourceSet(
+                    owner, Instant.now().plusSeconds(5).truncatedTo(ChronoUnit.MICROS),
+                    5_000L, null
+            );
+            long inputWithSource = fixture.freezer.freezeIfReady(withSource.sourceSetId())
+                    .orElseThrow();
+            assertEquals(sourceMission, fixture.jdbc.sql("""
+                    SELECT source_mission_id
+                    FROM run_coaching_input_mission_source
+                    WHERE input_id = :inputId
+                    """).param("inputId", inputWithSource).query(Long.class).single());
+            assertEquals("ACTIVE", fixture.jdbc.sql("""
+                    SELECT source_status
+                    FROM run_coaching_input_mission_source
+                    WHERE input_id = :inputId
+                    """).param("inputId", inputWithSource).query(String.class).single());
+            assertEquals(4_800L, fixture.jdbc.sql("""
+                    SELECT target_metres
+                    FROM run_coaching_input_mission_source
+                    WHERE input_id = :inputId
+                    """).param("inputId", inputWithSource).query(Long.class).single());
+
+            long otherOwner = fixture.user();
+            SourceSet sourceLess = fixture.currentWithoutAnchor(otherOwner, 3_000L);
+            long oldInput = fixture.freezer.freezeIfReady(sourceLess.sourceSetId()).orElseThrow();
+            assertEquals(0L, fixture.missionSourceCount(oldInput));
+
+            SourceSet laterProposal = fixture.currentWithAnchor(otherOwner, 3_100L, 3_000L);
+            long laterInput = fixture.freezer.freezeIfReady(laterProposal.sourceSetId()).orElseThrow();
+            fixture.activeMission(otherOwner, laterProposal.currentSessionId(), laterInput, 3_100L);
+            fixture.freezer.freezeIfReady(sourceLess.sourceSetId()).orElseThrow();
+            assertEquals(0L, fixture.missionSourceCount(oldInput));
+        }
+    }
+
+    @Test
     void coachingClaimIgnoresRunnableLegacyJob() {
         try (Fixture fixture = fixture()) {
             long owner = fixture.user();
@@ -798,6 +844,54 @@ class CoachingInputDatabaseTest {
                     .single();
         }
 
+        private long activeMission(long owner, long session, long input, long targetMetres) {
+            long job = coachingJob(owner, session, input, 1);
+            jdbc.sql("""
+                    UPDATE ai_generation_job
+                    SET state = 'SUCCEEDED', completed_at = clock_timestamp()
+                    WHERE job_id = :jobId
+                    """).param("jobId", job).update();
+            String proposal = """
+                    {"metric":"DISTANCE","operator":"GTE","unit":"METRES",
+                     "targetMetres":%d,"reason":"fixture",
+                     "evidenceRefs":["CURRENT_DISTANCE_OUTCOME"]}
+                    """.formatted(targetMetres);
+            jdbc.sql("""
+                    INSERT INTO run_coaching_generation_result (
+                        job_id, input_id, output_schema_version, result_kind,
+                        report_text, report_evidence_refs, proposal,
+                        latency_millis
+                    ) VALUES (
+                        :jobId, :inputId, 1, 'PROPOSAL', 'fixture',
+                        '["CURRENT_DISTANCE_OUTCOME"]'::jsonb,
+                        CAST(:proposal AS jsonb), 1
+                    )
+                    """).param("jobId", job).param("inputId", input)
+                    .param("proposal", proposal).update();
+            com.runningcity.report.coaching.mission.CoachingMissionCriteria criteria =
+                    com.runningcity.report.coaching.mission.CoachingMissionCriteria
+                            .distance(targetMetres);
+            return jdbc.sql("""
+                    INSERT INTO run_coaching_mission (
+                        owner_user_id, activation_result_job_id, activation_kind,
+                        criteria_version, criteria_sha256, metric, operator, unit,
+                        target_metres, status
+                    ) VALUES (
+                        :owner, :jobId, 'ACCEPT', :version, :sha,
+                        'DISTANCE', 'GTE', 'METRES', :target, 'ACTIVE'
+                    ) RETURNING mission_id
+                    """).param("owner", owner).param("jobId", job)
+                    .param("version", criteria.version()).param("sha", criteria.sha256())
+                    .param("target", targetMetres).query(Long.class).single();
+        }
+
+        private long missionSourceCount(long inputId) {
+            return jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_input_mission_source
+                    WHERE input_id = :inputId
+                    """).param("inputId", inputId).query(Long.class).single();
+        }
+
         private long legacyPendingJob(long owner, long session) {
             String payload = """
                     {"total_distance_m":3000,"duration_s":1800,
@@ -1006,6 +1100,10 @@ class CoachingInputDatabaseTest {
             jdbc.sql("DROP TABLE IF EXISTS coaching_input_candidate").update();
             jdbc.sql("DROP TABLE IF EXISTS coaching_input_candidate_base").update();
             for (long user : users) {
+                jdbc.sql("DELETE FROM run_coaching_input_mission_source WHERE owner_user_id = :user")
+                        .param("user", user).update();
+                jdbc.sql("DELETE FROM run_coaching_mission WHERE owner_user_id = :user")
+                        .param("user", user).update();
                 jdbc.sql("DELETE FROM ai_generation_job WHERE user_id = :user")
                         .param("user", user).update();
                 jdbc.sql("DELETE FROM run_session WHERE user_id = :user")

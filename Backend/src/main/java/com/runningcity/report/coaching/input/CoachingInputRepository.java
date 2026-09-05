@@ -280,7 +280,10 @@ public class CoachingInputRepository {
                 .query(Long.class)
                 .optional();
         if (inserted.isPresent()) {
-            return inserted.orElseThrow();
+            long inputId = inserted.orElseThrow();
+            freezeMissionSource(inputId, input.ownerUserId(), input.sourceSessionId(),
+                    input.runStartedAt());
+            return inputId;
         }
         ExistingInput existing = jdbc.sql("""
                 SELECT input_id, canonical_payload_text, canonical_sha256,
@@ -306,6 +309,50 @@ public class CoachingInputRepository {
             throw new CoachingInputFreezeException("immutable coaching input conflict");
         }
         return existing.inputId();
+    }
+
+    private void freezeMissionSource(
+            long inputId,
+            long ownerUserId,
+            long sessionId,
+            Instant runStartedAt
+    ) {
+        jdbc.sql("""
+                WITH eligible AS (
+                    SELECT mission.mission_id, mission.status,
+                           mission.criteria_version, mission.criteria_sha256,
+                           mission.metric, mission.operator, mission.unit,
+                           mission.target_metres
+                    FROM run_coaching_mission mission
+                    WHERE mission.owner_user_id = :ownerUserId
+                      AND (
+                          (mission.status = 'COMPLETED'
+                           AND mission.completed_by_session_id = :sessionId)
+                          OR
+                          (mission.status = 'ACTIVE'
+                           AND mission.activated_at <= :runStartedAt)
+                      )
+                    ORDER BY (mission.completed_by_session_id = :sessionId) DESC,
+                             mission.activated_at DESC, mission.mission_id DESC
+                    LIMIT 1
+                )
+                INSERT INTO run_coaching_input_mission_source (
+                    input_id, owner_user_id, session_id, source_mission_id,
+                    source_status, criteria_version, criteria_sha256,
+                    metric, operator, unit, target_metres
+                )
+                SELECT :inputId, :ownerUserId, :sessionId, eligible.mission_id,
+                       eligible.status, eligible.criteria_version,
+                       eligible.criteria_sha256, eligible.metric,
+                       eligible.operator, eligible.unit, eligible.target_metres
+                FROM eligible
+                ON CONFLICT (input_id) DO NOTHING
+                """)
+                .param("inputId", inputId)
+                .param("ownerUserId", ownerUserId)
+                .param("sessionId", sessionId)
+                .param("runStartedAt", offset(runStartedAt))
+                .update();
     }
 
     private CurrentSource mapCurrentSource(ResultSet rs, int rowNumber) throws SQLException {
