@@ -171,6 +171,23 @@ class SpringAiSpikeTransportTest {
     }
 
     @Test
+    void coupledTenSecondBaselineMisclassifiesASlowSuccessfulResponseAsTimeout()
+            throws Exception {
+        try (LoopbackOpenAiFakeServer server = new LoopbackOpenAiFakeServer(
+                LoopbackOpenAiFakeServer.ApiFamily.CHAT_COMPLETIONS
+        )) {
+            server.use(LoopbackOpenAiFakeServer.Scenario.delayed(
+                    validReportOnly(), Duration.ofSeconds(11)
+            ));
+            ProviderCoachingGateway gateway = gateway(server, Duration.ofSeconds(10));
+
+            expectFailure(gateway, reportOnlyInput(), "TRANSPORT_TIMEOUT");
+
+            assertEquals(1, server.calls());
+        }
+    }
+
+    @Test
     void spikeCannotTargetARealProviderEndpoint() {
         assertThrows(IllegalArgumentException.class, () ->
                 SpringAiSpikeTransport.loopbackOnly(
