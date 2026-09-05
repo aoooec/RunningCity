@@ -82,7 +82,12 @@ public class RunService {
             );
         }
 
-        return CreateSessionResponse.builder().sessionId(sid).build();
+        return CreateSessionResponse.builder()
+                .sessionId(sid)
+                .experienceMode(selection == null
+                        ? CreateSessionResponse.ExperienceMode.LEGACY
+                        : CreateSessionResponse.ExperienceMode.COACHING_V1)
+                .build();
     }
 
     /** 세션 종료 (모바일 Finish) — 서비스는 Instant만 사용 */

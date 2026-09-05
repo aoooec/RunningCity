@@ -10,6 +10,34 @@ export interface RunningMetrics {
 
 export type RunningState = 'IDLE' | 'RUNNING' | 'PAUSED' | 'STOPPED';
 
+export type ExperienceMode = "LEGACY" | "COACHING_V1";
+
+export type PhoneFinishPayload = {
+  clientSecretKey: string;
+  startTime: number;
+  endTime: number;
+  summary: {
+    totalSteps: number;
+    totalDistance: number;
+    totalCalories: number;
+    avgHeartRate: number;
+    duration: number;
+    avgCadence: number;
+    avgPace: number;
+    elevation: number;
+  };
+  cadenceRecords: Array<{ seq: number; cadence: number; createdAt: number }>;
+  heartRateRecords: Array<{ seq: number; heartRate: number; createdAt: number }>;
+  gpsPoints: Array<{
+    seq: number;
+    latitude: number;
+    longitude: number;
+    altitude: number;
+    speed: number;
+    createdAt: number;
+  }>;
+};
+
 export interface RunningSession {
   sessionId: number;
   userId: number;
@@ -18,4 +46,3 @@ export interface RunningSession {
   metrics: RunningMetrics;
   state: RunningState;
 }
-

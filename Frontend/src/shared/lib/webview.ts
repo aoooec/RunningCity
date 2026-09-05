@@ -1,5 +1,74 @@
 // src/shared/lib/webview.ts
 
+import type { PhoneFinishPayload, RunningState } from "@/entities/run/model/types";
+
+export type AndroidRunningMessage =
+  | {
+      type: "RUNNING_STATE";
+      sessionId?: number;
+      state?: "STARTED" | RunningState;
+      isRunning?: boolean;
+      distanceKm?: number;
+      durationSec?: number;
+      avgPace?: number;
+    }
+  | { type: "RUNNING_TERMINAL_RESULT"; sessionId: number; payload: PhoneFinishPayload }
+  | { type: "WORKOUT_RESULT"; data: any }
+  | { type: "HEART_RATE_MEASURED"; heartRate: number }
+  | { type: "HEART_RATE_ERROR"; message: string; heartRate?: number }
+  | { type: "WATCH_PAIRED" }
+  | { type: "WATCH_PAIRING_ERROR"; message?: string }
+  | { type: "WATCH_CONTROL"; action: string; navigate?: string };
+
+const browserRunStartedAt = new Map<number, number>();
+
+function emitBrowserMessage(message: AndroidRunningMessage): void {
+  window.setTimeout(() => window.onAndroidMessage?.(message), 0);
+}
+
+function mockTerminalPayload(sessionId: number): PhoneFinishPayload {
+  const startTime = browserRunStartedAt.get(sessionId) ?? Date.now() - 60_000;
+  const endTime = Math.max(Date.now(), startTime + 1_000);
+  const duration = Math.max(1, Math.round((endTime - startTime) / 1_000));
+  const firstPointAt = Math.max(1, startTime + 100);
+  const lastPointAt = Math.max(firstPointAt + 1, endTime - 100);
+  return {
+    clientSecretKey: globalThis.crypto?.randomUUID?.() ?? `browser-${sessionId}-${startTime}`,
+    startTime,
+    endTime,
+    summary: {
+      totalSteps: 120,
+      totalDistance: 100,
+      totalCalories: 0,
+      avgHeartRate: 0,
+      duration,
+      avgCadence: 0,
+      avgPace: duration * 10,
+      elevation: 0,
+    },
+    cadenceRecords: [],
+    heartRateRecords: [],
+    gpsPoints: [
+      {
+        seq: 1,
+        latitude: 37.5665,
+        longitude: 126.978,
+        altitude: 0,
+        speed: 0,
+        createdAt: firstPointAt,
+      },
+      {
+        seq: 2,
+        latitude: 37.5674,
+        longitude: 126.978,
+        altitude: 0,
+        speed: 0,
+        createdAt: lastPointAt,
+      },
+    ],
+  };
+}
+
 /**
  * Android WebView 인터페이스 타입 정의
  */
@@ -40,44 +109,68 @@ export const AndroidBridge = {
   /**
    * 러닝 시작
    */
-  startRunning(sessionId: string = "0"): void {
+  startRunning(sessionId: string): void {
     if (this.isAndroid()) {
       window.Android!.startRunning(sessionId);
     } else {
       console.log("[DEV] 러닝 시작 (브라우저 환경)");
+      const parsedSessionId = Number(sessionId);
+      browserRunStartedAt.set(parsedSessionId, Date.now());
+      emitBrowserMessage({
+        type: "RUNNING_STATE",
+        sessionId: parsedSessionId,
+        state: "STARTED",
+        isRunning: true,
+        distanceKm: 0,
+        durationSec: 0,
+        avgPace: 0,
+      });
     }
   },
 
   /**
    * 러닝 종료
    */
-  stopRunning(sessionId: string = "0"): void {
+  stopRunning(sessionId: string): void {
     if (this.isAndroid()) {
       window.Android!.stopRunning(sessionId);
     } else {
       console.log("[DEV] 러닝 종료 (브라우저 환경)");
+      const parsedSessionId = Number(sessionId);
+      emitBrowserMessage({
+        type: "RUNNING_TERMINAL_RESULT",
+        sessionId: parsedSessionId,
+        payload: mockTerminalPayload(parsedSessionId),
+      });
     }
   },
   
   /**
    * 러닝 일시정지
    */
-  pauseRunning(sessionId: string = "0"): void {
+  pauseRunning(sessionId: string): void {
     if (this.isAndroid()) {
       window.Android!.pauseRunning(sessionId);
     } else {
       console.log("[DEV] 러닝 일시정지 (브라우저 환경)");
+      emitBrowserMessage({ type: "RUNNING_STATE", sessionId: Number(sessionId), state: "PAUSED" });
     }
   },
   
   /**
    * 러닝 재개
    */
-  resumeRunning(sessionId: string = "0"): void {
+  resumeRunning(sessionId: string): void {
     if (this.isAndroid()) {
       window.Android!.resumeRunning(sessionId);
     } else {
       console.log("[DEV] 러닝 재개 (브라우저 환경)");
+      emitBrowserMessage({
+        type: "RUNNING_STATE",
+        sessionId: Number(sessionId),
+        state: "RUNNING",
+        isRunning: true,
+      });
     }
   },
 
@@ -183,7 +276,7 @@ export const AndroidBridge = {
  * 
  * 여러 컴포넌트에서 동시에 리스닝 가능 - Set으로 관리
  */
-export function initializeAndroidListener(callback: (data: any) => void): () => void {
+export function initializeAndroidListener(callback: (data: AndroidRunningMessage) => void): () => void {
   // 리스너 Set 초기화 (처음 한 번만)
   if (!window._androidListeners) {
     window._androidListeners = new Set();

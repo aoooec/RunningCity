@@ -2,6 +2,7 @@ package com.runningcity.report.coaching.activation;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runningcity.run.dto.CreateSessionRequest;
+import com.runningcity.run.dto.CreateSessionResponse;
 import com.runningcity.run.port.RunCompletionJobPort;
 import com.runningcity.run.repository.RunNativeRepository;
 import com.runningcity.run.service.RunService;
@@ -61,7 +62,9 @@ class AllowlistCoachingAdmissionSelectorTest {
                 .deviceType("PHONE")
                 .build();
 
-        assertEquals(11L, service.createSession(7L, request).getSessionId());
+        var response = service.createSession(7L, request);
+        assertEquals(11L, response.getSessionId());
+        assertEquals(CreateSessionResponse.ExperienceMode.COACHING_V1, response.getExperienceMode());
         verify(repository).lockOwner(7L);
         verify(repository).hasOpenSelectedSession(7L);
         verify(repository).findActiveCoachingMissionId(7L);
@@ -69,5 +72,25 @@ class AllowlistCoachingAdmissionSelectorTest {
                 7L, "NORMAL", "PHONE", null,
                 "COACHING_V1", "RCV2-COACHING-ADMISSION-001", null
         );
+    }
+
+    @Test
+    void legacyCreateResponseExposesLegacyExperienceMode() {
+        RunNativeRepository repository = mock(RunNativeRepository.class);
+        when(repository.createSession(7L, "NORMAL", "PHONE", null)).thenReturn(12L);
+        RunService service = new RunService(
+                repository,
+                new ObjectMapper(),
+                mock(RunCompletionJobPort.class),
+                (userId, type, device) -> java.util.Optional.empty()
+        );
+
+        var response = service.createSession(7L, CreateSessionRequest.builder()
+                .type("NORMAL")
+                .deviceType("PHONE")
+                .build());
+
+        assertEquals(12L, response.getSessionId());
+        assertEquals(CreateSessionResponse.ExperienceMode.LEGACY, response.getExperienceMode());
     }
 }

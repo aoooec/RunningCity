@@ -1,42 +1,45 @@
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
+import { useNavigate } from "react-router-dom";
 import { AndroidBridge } from "../../shared/lib";
 import { FloatingMenu } from "./ui/FloatingMenu";
-import { CommonLinkButton } from "@/shared/ui/CommonLinkButton";
 import UserProfileHeader from "./ui/UserProfileHeader";
 import { fetchGetEquippedItems } from "@/entities/showroom/api/customize";
 import { LPCCharacterRenderer } from "@/entities/showroom/ui/LPCCharacterRenderer";
 import { useAvatarStore } from "@/features/avatar/model/avatarStore";
 import { slotsToArray } from "@/entities/showroom/model/slotUtils";
+import {
+  cancelCurrentCoachingSession,
+  createPhoneRun,
+  getCurrentCoachingSession,
+} from "@/entities/run/api";
+import { useAuthStore } from "@/features/auth/model/useAuthStore";
+import {
+  canReturnToActiveRun,
+  useActiveRunStore,
+} from "@/features/running/model/useActiveRunStore";
 
 const HomePage = () => {
+  const navigate = useNavigate();
+  const userId = useAuthStore((state) => state.user?.userId ?? 0);
+  const activeRun = useActiveRunStore((state) => state.active);
+  const beginRun = useActiveRunStore((state) => state.begin);
+  const clearRun = useActiveRunStore((state) => state.clear);
   const [gpsData, setGpsData] = useState<{ lat: number; lng: number } | null>(null);
-  const [missionOpen, setMissionOpen] = useState(false);
-  const [isRunning, setIsRunning] = useState(false);
+  const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
+  const [isStarting, setIsStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
 
-  const setWallet = useState(0)[1];
-
-  /** Android 메시지 리스너 (페이지별 처리) */
-  useEffect(() => {
-    // 전역 리스너는 App.tsx에서 설정되므로 여기서는 제거
-    // 필요한 경우 페이지별 상태 업데이트만 처리
-    console.log("📱 HomePage 마운트됨");
-    
-    return () => {
-      console.log("📱 HomePage 언마운트됨");
-    };
+  const refreshCurrent = useCallback(async () => {
+    const current = await getCurrentCoachingSession();
+    setCurrentSessionId(current.session?.sessionId ?? null);
+    return current.session?.sessionId ?? null;
   }, []);
 
-  /** 러닝 시작/종료 */
-  const handleRunningButton = () => {
-    if (!isRunning) {
-      AndroidBridge.startRunning();
-      AndroidBridge.showToast("러닝을 시작합니다! 🏃");
-      setGpsData(AndroidBridge.getGPSData());
-    } else {
-      AndroidBridge.stopRunning();
-      AndroidBridge.showToast("러닝을 종료했습니다. 🏁");
-    }
-  };
+  useEffect(() => {
+    if (!userId) return;
+    if (activeRun && activeRun.ownerUserId !== userId) clearRun();
+    void refreshCurrent().catch(() => setStartError("진행 중인 러닝을 확인하지 못했습니다."));
+  }, [activeRun, clearRun, refreshCurrent, userId]);
 
   /** 캐릭터 로딩 */
   const slots = useAvatarStore((s) => s.slots);
@@ -60,9 +63,65 @@ const HomePage = () => {
     );
   }
 
-  const handleStartRunning = () => {
-    // 워치에 러닝 시작 메시지 전송
-    AndroidBridge.startRunning();
+  const returnAllowed = currentSessionId != null &&
+    canReturnToActiveRun(userId, currentSessionId, activeRun);
+
+  const handleStartRunning = async () => {
+    if (!userId || isStarting) return;
+    setStartError(null);
+    setIsStarting(true);
+    try {
+      const current = await refreshCurrent();
+      if (current != null) {
+        if (canReturnToActiveRun(userId, current, useActiveRunStore.getState().active)) {
+          const marker = useActiveRunStore.getState().active!;
+          navigate("/running", {
+            state: { sessionId: current, experienceMode: marker.experienceMode },
+          });
+        }
+        return;
+      }
+
+      const created = await createPhoneRun();
+      beginRun({
+        ownerUserId: userId,
+        sessionId: created.sessionId,
+        experienceMode: created.experienceMode,
+      });
+      AndroidBridge.startRunning(String(created.sessionId));
+      AndroidBridge.showToast("러닝을 시작합니다! 🏃");
+      setGpsData(AndroidBridge.getGPSData());
+      navigate("/running", {
+        state: {
+          sessionId: created.sessionId,
+          experienceMode: created.experienceMode,
+        },
+      });
+    } catch (error) {
+      const status = (error as { response?: { status?: number } }).response?.status;
+      if (status === 409) {
+        await refreshCurrent().catch(() => undefined);
+      } else {
+        setStartError("러닝을 시작하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+      }
+    } finally {
+      setIsStarting(false);
+    }
+  };
+
+  const handleCancelCurrent = async () => {
+    if (currentSessionId == null || isStarting) return;
+    setIsStarting(true);
+    setStartError(null);
+    try {
+      await cancelCurrentCoachingSession(currentSessionId);
+      clearRun();
+      setCurrentSessionId(null);
+    } catch {
+      setStartError("진행 중인 러닝을 취소하지 못했습니다.");
+    } finally {
+      setIsStarting(false);
+    }
   };
 
   return (
@@ -79,13 +138,46 @@ const HomePage = () => {
           </div>
         </div>
       </div>
-      <CommonLinkButton
-        href="/running"
-        onClick={handleStartRunning}
-        className="shadow-primary/20 text-primary mb-8 border-2 py-5 text-lg font-bold shadow-lg"
-      >
-        러닝 에너지 모으기 ▶
-      </CommonLinkButton>
+      {currentSessionId != null && (
+        <div className="bg-section-bg border-custom-gray mx-4 rounded-lg border p-4 text-sm">
+          <p className="text-custom-white mb-3">
+            {returnAllowed
+              ? "이 기기에서 진행 중인 러닝이 있습니다."
+              : "다른 실행 상태에서 열린 코칭 러닝이 있습니다. 자동으로 연결하지 않습니다."}
+          </p>
+          <div className="flex gap-2">
+            {returnAllowed && (
+              <button
+                type="button"
+                className="bg-primary text-custom-black flex-1 rounded-lg px-3 py-2 font-semibold"
+                onClick={handleStartRunning}
+                disabled={isStarting}
+              >
+                러닝으로 돌아가기
+              </button>
+            )}
+            <button
+              type="button"
+              className="border-accent-red text-custom-white flex-1 rounded-lg border px-3 py-2"
+              onClick={handleCancelCurrent}
+              disabled={isStarting}
+            >
+              열린 러닝 취소
+            </button>
+          </div>
+        </div>
+      )}
+      {startError && <p className="px-4 text-sm text-red-400">{startError}</p>}
+      {currentSessionId == null && (
+        <button
+          type="button"
+          onClick={handleStartRunning}
+          disabled={isStarting}
+          className="border-primary bg-section-bg text-primary shadow-primary/20 mb-8 flex w-full justify-center rounded-lg border-2 px-5 py-5 text-lg font-bold shadow-lg disabled:opacity-50"
+        >
+          {isStarting ? "러닝 준비 중…" : "러닝 에너지 모으기 ▶"}
+        </button>
+      )}
       {/* GPS Debug */}
       {gpsData && (
         <div

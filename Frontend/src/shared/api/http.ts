@@ -75,17 +75,18 @@ export async function apiGet<T>(path: string): Promise<T> {
   return (await res.json()) as T;
 }
 
-export type WriteMethod = "POST" | "PATCH" | "DELETE";
+export type WriteMethod = "POST" | "PUT" | "PATCH" | "DELETE";
 
 // POST/PATCH/DELETE: JSON이면 파싱, 아니면 void 반환
 export async function apiPost<T = void, B = unknown>(
   path: string,
   body?: B,
   method: WriteMethod = "POST",
+  extraHeaders?: Record<string, string>,
 ): Promise<T> {
   const url = toURL(path);
 
-  const headers: HeadersInit = authHeaders(path);
+  const headers: HeadersInit = { ...authHeaders(path), ...extraHeaders };
   const init: RequestInit = {
     method,
     credentials: "omit",

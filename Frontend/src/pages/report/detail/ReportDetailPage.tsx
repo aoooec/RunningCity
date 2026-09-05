@@ -1,22 +1,36 @@
 // src/pages/report/detail/ReportDetailPage.tsx
 import { BackIconButton } from "@/shared/ui/IconButtons";
 import { useMemo } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import { useReportDetailQuery } from "@/entities/report/api/useReportDetailQuery";
 import ReportRouteMap from "@/entities/report/ui/ReportRouteMap";
 import { metersToKm, formatPace, formatDuration } from "@/shared/lib/format";
 import { CommonButton } from "@/shared/ui";
 import { useRegenerateAiReport } from "@/entities/report/api/useRegenerateAiReport";
+import { CoachingJourneyPanel } from "@/entities/coaching/ui/CoachingJourneyPanel";
+import type { ExperienceMode } from "@/entities/run/model/types";
+import { useActiveRunStore } from "@/features/running/model/useActiveRunStore";
+import { useAuthStore } from "@/features/auth/model/useAuthStore";
 
 export default function ReportDetailPage() {
   const { sid } = useParams();
+  const location = useLocation();
   const sessionId = Number(sid);
+  const routeState = location.state as { experienceMode?: ExperienceMode } | null;
+  const userId = useAuthStore((state) => state.user?.userId);
+  const lastFinished = useActiveRunStore((state) => state.lastFinished);
   const { data, isLoading, isError } = useReportDetailQuery(sessionId);
   const { mutate: regenerateAiReport, isPending: isRegenerating } =
     useRegenerateAiReport(sessionId);
 
   const s = data?.summary;
   const hasAiReport = !!data?.aiReport?.content;
+  const isCoachingExperience = routeState?.experienceMode === "COACHING_V1" || Boolean(
+    lastFinished &&
+      lastFinished.ownerUserId === userId &&
+      lastFinished.sessionId === sessionId &&
+      lastFinished.experienceMode === "COACHING_V1",
+  );
 
   const bigDistance = useMemo(
     () => (s?.totalDistance ? (s.totalDistance / 1000).toFixed(2) : "-"),
@@ -111,6 +125,8 @@ export default function ReportDetailPage() {
           </div>
         </div>
       </div>
+
+      {isCoachingExperience && <CoachingJourneyPanel sessionId={sessionId} />}
     </div>
   );
 }

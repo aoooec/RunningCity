@@ -9,6 +9,7 @@ import { initializeAndroidListener } from "@/shared/lib";
 import { useAuthStore } from "@/features/auth/model/useAuthStore";
 import { apiPost } from "@/shared/api/http";
 import { ApiResponse } from "@/shared/api/types";
+import { useActiveRunStore } from "@/features/running/model/useActiveRunStore";
 
 function App() {
   // 전역 Android 리스너 설정 (앱이 시작될 때 한 번만)
@@ -18,11 +19,22 @@ function App() {
     
     // initializeAndroidListener가 cleanup 함수를 반환
     const cleanup = initializeAndroidListener(async (data) => {
+      if (data.type === "RUNNING_STATE") {
+        const running = data.state === "STARTED" || data.state === "RUNNING" || data.isRunning;
+        const nextState = data.state === "PAUSED"
+          ? "PAUSED"
+          : running
+            ? "RUNNING"
+            : "STOPPED";
+        useActiveRunStore.getState().setNativeState(data.sessionId, nextState);
+      }
+
       // 워치 데이터 수신 처리만 전역으로
       if (data.type === "WORKOUT_RESULT") {
         try {
           console.log("📩 [App] 워치 데이터 수신");
-          const workoutData = typeof data.data === "string" ? JSON.parse(data.data) : data.data;
+          const rawData = data.data;
+          const workoutData = (typeof rawData === "string" ? JSON.parse(rawData) : rawData) as Record<string, any>;
           const userId = useAuthStore.getState().user?.userId;
           
           if (!userId) {

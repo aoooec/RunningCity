@@ -10,4 +10,10 @@ import java.time.Instant;
 @Builder
 public class CreateSessionResponse {
     private Long sessionId;
+    private ExperienceMode experienceMode;
+
+    public enum ExperienceMode {
+        LEGACY,
+        COACHING_V1
+    }
 }
