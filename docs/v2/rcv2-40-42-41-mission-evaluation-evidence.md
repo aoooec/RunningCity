@@ -10,6 +10,8 @@ Status: local contract verified
 - Evaluation contract: `9137108` — exact distance evaluation and append-only history
 - Coaching linkage: `dcfb51b` — compatible `RUN_COACHING_V1` schema 2
 - Verified tree before this evidence commit: `761b414491839c3ac52c43ee0a46dc4ca8e635ad`
+- Independent-audit correction: `1946d3a` — stop after snapshot conflict
+- Verified implementation tree after correction: `9fbfb8ef6e459900b4939fc51fc02a21b751d941`
 
 ## Implemented contract
 
@@ -38,6 +40,10 @@ Status: local contract verified
   readiness. A bounded reconciler repairs committed snapshots that did not reach
   evaluation. New bound sessions with a mission cannot become ready before the
   matching evaluation exists; retained schema-1 sessions keep their prior path.
+- Any snapshot materialization exception, including
+  `CONFLICT_PAYLOAD_MISMATCH`, returns immediately without invoking mission
+  evaluation or coaching readiness. A retained but conflicting snapshot can
+  therefore never advance stale or mismatched distance facts downstream.
 - New binding-contract inputs use `RUN_COACHING_V1` schema 2 and freeze the exact
   prior-evaluation identity and outcome. The resolver reconstructs and rehashes
   both schema 1 and schema 2. Provider projection uses
@@ -72,8 +78,8 @@ Status: local contract verified
   missing/invalid evaluation; concurrent MET facts with one completion;
   snapshot/evaluation/readiness ordering; schema-1 replay; schema-2 canonical
   round trip, relational linkage, and privacy-bounded provider projection.
-- Existing durable AI recovery E2E: PASS at
-  `.evidence/raw/RCV2-AI-RECOVERY-001/20260905T122933Z-eb8f6e18`.
+- Existing durable AI recovery E2E after the audit correction: PASS at
+  `.evidence/raw/RCV2-AI-RECOVERY-001/20260905T123811Z-e04c4567`.
 - Frontend production build (`npm run build`): PASS. No client test script is
   defined. Existing lint configuration cannot start because
   `eslint-plugin-jsx-a11y` is referenced but absent from the lockfile; no client
