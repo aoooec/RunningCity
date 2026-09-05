@@ -50,7 +50,8 @@ class AiRecoveryRuntimeTest {
         AiJobAttemptService attempts = mock(AiJobAttemptService.class);
         AiModelPort port = mock(AiModelPort.class);
         ClaimedJob claim = new ClaimedJob(
-                1, 2, 3, 4, 5, 1, 3, "V1_REPORT_COMPAT", 1, "a".repeat(64), "{}"
+                1, 2, 3, 4, 5, "RUN_REPORT_COMPAT", 1, 3,
+                "V1_REPORT_COMPAT", 1, "a".repeat(64), "{}"
         );
         when(claims.claimNext(eq("worker"), eq(NOW), any()))
                 .thenReturn(Optional.of(claim));

@@ -36,6 +36,10 @@ class RunCoachingGatewayModelPortTest {
         assertNotNull(result.coachingResult());
         assertEquals("gpt-fake", result.model());
         assertEquals(1, transport.calls);
+        AiProviderRequestAudit audit = port.requestAudit(request()).orElseThrow();
+        assertEquals("1", audit.schemaVersion());
+        assertEquals("RUN_COACHING_PROMPT_V1", audit.promptVersion());
+        assertEquals(64, audit.outboundSha256().length());
         String prompt = transport.spec.prompt();
         assertFalse(prompt.contains("session"));
         assertFalse(prompt.contains("snapshot"));

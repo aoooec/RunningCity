@@ -10,6 +10,7 @@ import com.runningcity.report.provider.gateway.ProviderCoachingResult;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 
 /** Bridges the approved Spring-backed gateway without exposing its types to the worker. */
 public final class RunCoachingGatewayModelPort implements AiModelPort {
@@ -41,6 +42,18 @@ public final class RunCoachingGatewayModelPort implements AiModelPort {
         } catch (ProviderCallException failure) {
             throw map(failure.failure().code());
         }
+    }
+
+    @Override
+    public Optional<AiProviderRequestAudit> requestAudit(AiModelRequest request) {
+        if (!"RUN_COACHING_V1".equals(request.inputKind())) {
+            throw new AiModelFailure(AiModelFailure.Kind.PERMANENT);
+        }
+        RunCoachingInputV1 input = resolver.resolve(request);
+        var projected = projector.project(input);
+        return Optional.of(new AiProviderRequestAudit(
+                projected.schemaVersion(), projected.promptVersion(), projected.sha256()
+        ));
     }
 
     private AiModelFailure map(ProviderFailureCode code) {

@@ -7,6 +7,7 @@ import com.runningcity.report.job.port.AiModelFailure;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.port.AiModelRequest;
 import com.runningcity.report.job.port.AiModelResult;
+import com.runningcity.report.job.port.AiProviderRequestAudit;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository.ClaimedJob;
 
@@ -63,9 +64,22 @@ public final class AiJobWorker {
             return RunOutcome.NO_JOB;
         }
         ClaimedJob claim = maybeClaim.get();
-        attemptService.markProviderCallStarted(claim, workerId, clock.instant());
+        if (!matchesJobType(claim)) {
+            return finishBeforeProviderCall(claim, AiJobErrorCode.VALIDATION_DOMAIN);
+        }
+        AiModelRequest request = new AiModelRequest(
+                claim.inputKind(), claim.schemaVersion(), claim.canonicalSha256(),
+                claim.canonicalPayload(), claim.attemptNo()
+        );
+        AiProviderRequestAudit audit;
         try {
-            AiModelResult result = call(claim);
+            audit = modelPort.requestAudit(request).orElse(null);
+        } catch (AiModelFailure failure) {
+            return finishBeforeProviderCall(claim, failure.errorCode());
+        }
+        attemptService.markProviderCallStarted(claim, workerId, clock.instant(), audit);
+        try {
+            AiModelResult result = call(claim, request);
             if (COACHING_INPUT_KIND.equals(claim.inputKind())) {
                 if (result.coachingResult() == null) {
                     return finishFailure(claim, AiJobErrorCode.VALIDATION_DOMAIN);
@@ -89,18 +103,11 @@ public final class AiJobWorker {
         }
     }
 
-    private AiModelResult call(ClaimedJob claim) {
+    private AiModelResult call(ClaimedJob claim, AiModelRequest request) {
         if (!LEGACY_INPUT_KIND.equals(claim.inputKind())
                 && !COACHING_INPUT_KIND.equals(claim.inputKind())) {
             throw new AiModelFailure(AiModelFailure.Kind.PERMANENT);
         }
-        AiModelRequest request = new AiModelRequest(
-                claim.inputKind(),
-                claim.schemaVersion(),
-                claim.canonicalSha256(),
-                claim.canonicalPayload(),
-                claim.attemptNo()
-        );
         Future<AiModelResult> future;
         try {
             future = callExecutor.submit(
@@ -125,6 +132,13 @@ public final class AiJobWorker {
         }
     }
 
+    private boolean matchesJobType(ClaimedJob claim) {
+        return (LEGACY_INPUT_KIND.equals(claim.inputKind())
+                && "RUN_REPORT_COMPAT".equals(claim.jobType()))
+                || (COACHING_INPUT_KIND.equals(claim.inputKind())
+                && "RUN_COACHING_V1".equals(claim.jobType()));
+    }
+
     private RunOutcome finishFailure(ClaimedJob claim, AiJobErrorCode error) {
         AiJobRetryPolicy.Decision decision = retryPolicy.classify(
                 error, claim.attemptNo(), claim.maxAttempts(), clock.instant()
@@ -133,6 +147,15 @@ public final class AiJobWorker {
         return decision.state() == AiJobState.FAILED_RETRYABLE
                 ? RunOutcome.FAILED_RETRYABLE
                 : RunOutcome.FAILED_FINAL;
+    }
+
+    private RunOutcome finishBeforeProviderCall(ClaimedJob claim, AiJobErrorCode error) {
+        AiJobRetryPolicy.Decision decision = retryPolicy.classify(
+                error, claim.attemptNo(), claim.maxAttempts(), clock.instant()
+        );
+        attemptService.completeBeforeProviderCallFailure(claim, workerId, decision, clock.instant());
+        return decision.state() == AiJobState.FAILED_RETRYABLE
+                ? RunOutcome.FAILED_RETRYABLE : RunOutcome.FAILED_FINAL;
     }
 
     public enum RunOutcome {

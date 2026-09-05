@@ -13,7 +13,7 @@ import java.util.Objects;
 
 /** Projects only the PD-165 allowlist; do not add canonical/source identity fields here. */
 public final class CoachingProviderRequestProjector {
-    private static final String INSTRUCTION = "Return one Korean RUN_COACHING_RESULT v1 JSON object matching the selected provider schema. Use only supplied facts.";
+    private static final String INSTRUCTION = "Return exactly one Korean RUN_COACHING_RESULT v1 JSON object matching the selected provider schema. Use only supplied facts and allowlisted evidence_refs. For PROPOSAL, obey the server direction, inclusive bounds, and target grid; for REPORT_ONLY, do not propose a target. Do not infer medical or injury advice. Do not add facts.";
 
     public CoachingProviderRequestV1 project(RunCoachingInputV1 input) {
         Objects.requireNonNull(input, "input");

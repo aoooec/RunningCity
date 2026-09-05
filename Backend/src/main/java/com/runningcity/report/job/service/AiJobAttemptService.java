@@ -3,6 +3,7 @@ package com.runningcity.report.job.service;
 import com.runningcity.report.job.domain.AiAttemptOutcome;
 import com.runningcity.report.job.domain.AiJobState;
 import com.runningcity.report.job.port.AiModelResult;
+import com.runningcity.report.job.port.AiProviderRequestAudit;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository.ClaimedJob;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -30,9 +31,22 @@ public class AiJobAttemptService {
             String workerId,
             Instant now
     ) {
+        markProviderCallStarted(claim, workerId, now, null);
+    }
+
+    @Transactional
+    public void markProviderCallStarted(
+            ClaimedJob claim,
+            String workerId,
+            Instant now,
+            AiProviderRequestAudit audit
+    ) {
         int updated = jdbcClient.sql("""
                 UPDATE ai_generation_attempt attempt
-                SET provider_call_count = 1, provider_call_started_at = :now
+                SET provider_call_count = 1, provider_call_started_at = :now,
+                    provider_request_schema_version = :requestSchemaVersion,
+                    provider_prompt_version = :promptVersion,
+                    provider_request_sha256 = :requestSha256
                 FROM ai_generation_job job, ai_generation_input input
                 WHERE attempt.attempt_id = :attemptId
                   AND attempt.job_id = job.job_id
@@ -50,7 +64,10 @@ public class AiJobAttemptService {
                 .param("inputId", claim.inputId())
                 .param("attemptNo", claim.attemptNo())
                 .param("schemaVersion", claim.schemaVersion())
-                .param("sha", claim.canonicalSha256()).update();
+                .param("sha", claim.canonicalSha256())
+                .param("requestSchemaVersion", audit == null ? null : audit.schemaVersion())
+                .param("promptVersion", audit == null ? null : audit.promptVersion())
+                .param("requestSha256", audit == null ? null : audit.outboundSha256()).update();
         requireSingleUpdate(updated, "provider call marker");
     }
 
@@ -68,6 +85,38 @@ public class AiJobAttemptService {
         } else {
             throw new IllegalArgumentException("failure decision must be terminal or retryable");
         }
+    }
+
+    @Transactional
+    public void completeBeforeProviderCallFailure(
+            ClaimedJob claim, String workerId, AiJobRetryPolicy.Decision decision, Instant now
+    ) {
+        boolean terminal = decision.state() == AiJobState.FAILED_FINAL;
+        int updated = jdbcClient.sql("""
+                WITH attempt_done AS (
+                    UPDATE ai_generation_attempt attempt
+                    SET outcome=:outcome,error_code=:error,finished_at=:now
+                    FROM ai_generation_job job
+                    WHERE attempt.attempt_id=:attemptId AND attempt.job_id=job.job_id
+                      AND job.job_id=:jobId AND job.state='PROCESSING'
+                      AND job.lease_owner=:workerId AND job.lease_expires_at > :now
+                      AND job.input_id=:inputId AND job.attempt_count=:attemptNo
+                      AND attempt.outcome IS NULL AND attempt.provider_call_count=0
+                    RETURNING attempt.job_id
+                ) UPDATE ai_generation_job job
+                SET state=:state,last_error_code=:error,
+                    next_attempt_at=:nextAttemptAt,completed_at=:completedAt,
+                    lease_owner=NULL,lease_expires_at=NULL,updated_at=:now
+                FROM attempt_done WHERE job.job_id=attempt_done.job_id
+                """).param("outcome", terminal ? AiAttemptOutcome.FAILED_FINAL.name()
+                        : AiAttemptOutcome.FAILED_RETRYABLE.name())
+                .param("error", decision.errorCode().name()).param("state", decision.state().name())
+                .param("now", databaseTime(now)).param("nextAttemptAt", terminal ? null : databaseTime(decision.nextAttemptAt()))
+                .param("completedAt", terminal ? databaseTime(now) : null)
+                .param("attemptId", claim.attemptId()).param("jobId", claim.jobId())
+                .param("workerId", workerId).param("inputId", claim.inputId())
+                .param("attemptNo", claim.attemptNo()).update();
+        requireSingleUpdate(updated, "pre-provider completion");
     }
 
     @Transactional

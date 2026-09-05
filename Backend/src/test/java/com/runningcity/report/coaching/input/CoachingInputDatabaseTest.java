@@ -7,8 +7,10 @@ import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
 import com.runningcity.report.coaching.output.ValidatedCoachingOutputV1;
 import com.runningcity.report.job.port.AiModelResult;
+import com.runningcity.report.job.port.AiProviderRequestAudit;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import com.runningcity.report.job.service.AiJobAttemptService;
+import com.runningcity.report.job.service.CoachingGenerationJobCreationService;
 import com.runningcity.report.provider.gateway.ProviderCoachingResult;
 import com.runningcity.report.provider.gateway.ProviderResponseMetadata;
 import org.junit.jupiter.api.Assumptions;
@@ -19,6 +21,7 @@ import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
@@ -159,7 +162,8 @@ class CoachingInputDatabaseTest {
             var claim = claims.claimNext("coaching-db", now, now.plusSeconds(30)).orElseThrow();
             assertEquals(jobId, claim.jobId());
             AiJobAttemptService attempts = new AiJobAttemptService(fixture.jdbc);
-            attempts.markProviderCallStarted(claim, "coaching-db", now);
+            attempts.markProviderCallStarted(claim, "coaching-db", now,
+                    new AiProviderRequestAudit("1", "RUN_COACHING_PROMPT_V1", "b".repeat(64)));
 
             RunCoachingOutputV1 output = new RunCoachingOutputV1(
                     RunCoachingOutputV1.OUTPUT_KIND, RunCoachingOutputV1.SCHEMA_VERSION,
@@ -190,8 +194,38 @@ class CoachingInputDatabaseTest {
             assertEquals("REPORT_ONLY", fixture.jdbc.sql("""
                     SELECT result_kind FROM run_coaching_generation_result WHERE job_id = :jobId
                     """).param("jobId", jobId).query(String.class).single());
+            assertEquals("RUN_COACHING_PROMPT_V1", fixture.jdbc.sql("""
+                    SELECT provider_prompt_version FROM ai_generation_attempt WHERE job_id = :jobId
+                    """).param("jobId", jobId).query(String.class).single());
             assertEquals(0L, fixture.jdbc.sql("""
                     SELECT count(*) FROM run_ai_report WHERE session_id = :session
+                    """).param("session", source.currentSessionId()).query(Long.class).single());
+        }
+    }
+
+    @Test
+    void creationAtomicallyFreezesAndRetainsOneCoachingJob() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            CoachingGenerationJobCreationService creation = new CoachingGenerationJobCreationService(
+                    fixture.jdbc, fixture.context.getBean(CoachingInputRepository.class), fixture.freezer, 2
+            );
+            TransactionTemplate transaction = new TransactionTemplate(
+                    fixture.context.getBean(PlatformTransactionManager.class)
+            );
+            Long first = transaction.execute(status -> creation.createPendingFromSourceSet(
+                    source.sourceSetId()).orElseThrow());
+            Long second = transaction.execute(status -> creation.createPendingFromSourceSet(
+                    source.sourceSetId()).orElseThrow());
+
+            assertEquals(first, second);
+            assertEquals(1L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_input WHERE session_id = :session
+                    """).param("session", source.currentSessionId()).query(Long.class).single());
+            assertEquals(1L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_job
+                    WHERE session_id = :session AND job_type = 'RUN_COACHING_V1' AND state = 'PENDING'
                     """).param("session", source.currentSessionId()).query(Long.class).single());
         }
     }
@@ -424,6 +458,8 @@ class CoachingInputDatabaseTest {
             jdbc.sql("DROP TABLE IF EXISTS coaching_input_candidate").update();
             jdbc.sql("DROP TABLE IF EXISTS coaching_input_candidate_base").update();
             for (long user : users) {
+                jdbc.sql("DELETE FROM ai_generation_job WHERE user_id = :user")
+                        .param("user", user).update();
                 jdbc.sql("DELETE FROM run_session WHERE user_id = :user")
                         .param("user", user).update();
                 jdbc.sql("DELETE FROM users WHERE user_id = :user")

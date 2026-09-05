@@ -33,7 +33,7 @@ public class AiGenerationJobClaimRepository {
                 FROM candidate
                 WHERE job.job_id = candidate.job_id
                 RETURNING job.job_id, job.user_id, job.session_id, job.input_id,
-                          job.attempt_count, job.max_attempts
+                          job.job_type, job.attempt_count, job.max_attempts
             ), inserted_attempt AS (
                 INSERT INTO ai_generation_attempt (
                     job_id, input_id, attempt_no, input_schema_version,
@@ -47,7 +47,7 @@ public class AiGenerationJobClaimRepository {
                 RETURNING attempt_id, job_id, attempt_no
             )
             SELECT claimed.job_id, inserted_attempt.attempt_id,
-                   claimed.user_id, claimed.session_id, claimed.input_id,
+                   claimed.user_id, claimed.session_id, claimed.input_id, claimed.job_type,
                    inserted_attempt.attempt_no, claimed.max_attempts,
                    input.input_kind, input.schema_version, input.canonical_sha256,
                    input.canonical_payload::text AS canonical_payload
@@ -90,6 +90,7 @@ public class AiGenerationJobClaimRepository {
             long userId,
             long sessionId,
             long inputId,
+            String jobType,
             int attemptNo,
             int maxAttempts,
             String inputKind,
