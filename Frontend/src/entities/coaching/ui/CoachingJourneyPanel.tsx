@@ -13,8 +13,9 @@ import {
 } from "../api";
 import type { ActiveMission, CoachingResult, CoachingStatus, Reflection } from "../model/types";
 import { availableCoachingActions, type CoachingAction } from "./resultActions";
+import { retryAvailabilityRefreshDelay } from "./retryRefresh";
 
-type Props = { sessionId: number };
+interface Props { sessionId: number }
 
 const actionLabels: Record<CoachingAction, string> = {
   ACCEPT: "새 목표 수락",
@@ -65,6 +66,16 @@ export function CoachingJourneyPanel({ sessionId }: Props) {
     const timer = window.setTimeout(() => {
       void loadStatus().catch(() => setError("코칭 진행 상태를 갱신하지 못했습니다."));
     }, 1_500);
+    return () => window.clearTimeout(timer);
+  }, [loadStatus, result, status]);
+
+  useEffect(() => {
+    if (result) return;
+    const delay = retryAvailabilityRefreshDelay(status, Date.now());
+    if (delay == null) return;
+    const timer = window.setTimeout(() => {
+      void loadStatus().catch(() => setError("코칭 진행 상태를 갱신하지 못했습니다."));
+    }, delay);
     return () => window.clearTimeout(timer);
   }, [loadStatus, result, status]);
 
@@ -234,7 +245,7 @@ export function CoachingJourneyPanel({ sessionId }: Props) {
               ))}
             </div>
           )}
-          {(result.decision || result.maintainAction) && (
+          {(result.decision ?? result.maintainAction) && (
             <p className="text-sm text-emerald-400">목표 선택이 반영됐습니다.</p>
           )}
           {mission?.activeMission && (
