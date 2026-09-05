@@ -3,6 +3,14 @@ package com.runningcity.report.coaching.input;
 import com.runningcity.report.coaching.readiness.CoachingReadinessActivator;
 import com.runningcity.report.coaching.readiness.CoachingReadinessRepository;
 import com.runningcity.report.coaching.readiness.CoachingReadinessSourceSet;
+import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
+import com.runningcity.report.coaching.output.RunCoachingOutputV1;
+import com.runningcity.report.coaching.output.ValidatedCoachingOutputV1;
+import com.runningcity.report.job.port.AiModelResult;
+import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
+import com.runningcity.report.job.service.AiJobAttemptService;
+import com.runningcity.report.provider.gateway.ProviderCoachingResult;
+import com.runningcity.report.provider.gateway.ProviderResponseMetadata;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -122,6 +130,69 @@ class CoachingInputDatabaseTest {
 
             assertEquals("NONE_IN_WINDOW", fixture.anchorState(source.currentSessionId()));
             assertNull(fixture.anchorMetres(source.currentSessionId()));
+        }
+    }
+
+    @Test
+    void coachingCompletionPersistsStructuredReportOnlyResultWithoutLegacyReport() {
+        try (Fixture fixture = fixture()) {
+            fixture.jdbc.sql("""
+                    UPDATE ai_generation_job
+                    SET state = 'FAILED_FINAL', last_error_code = 'INPUT_INVALID',
+                        completed_at = CURRENT_TIMESTAMP, next_attempt_at = NULL,
+                        lease_owner = NULL, lease_expires_at = NULL
+                    WHERE state IN ('PENDING', 'FAILED_RETRYABLE', 'PROCESSING')
+                    """).update();
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            long inputId = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
+            long jobId = fixture.jdbc.sql("""
+                    INSERT INTO ai_generation_job (
+                        user_id, session_id, input_id, job_type, state, max_attempts
+                    ) VALUES (:owner, :session, :input, 'RUN_COACHING_V1', 'PENDING', 1)
+                    RETURNING job_id
+                    """).param("owner", owner).param("session", source.currentSessionId())
+                    .param("input", inputId).query(Long.class).single();
+
+            AiGenerationJobClaimRepository claims = new AiGenerationJobClaimRepository(fixture.jdbc);
+            Instant now = Instant.parse("2026-09-05T00:00:00Z");
+            var claim = claims.claimNext("coaching-db", now, now.plusSeconds(30)).orElseThrow();
+            assertEquals(jobId, claim.jobId());
+            AiJobAttemptService attempts = new AiJobAttemptService(fixture.jdbc);
+            attempts.markProviderCallStarted(claim, "coaching-db", now);
+
+            RunCoachingOutputV1 output = new RunCoachingOutputV1(
+                    RunCoachingOutputV1.OUTPUT_KIND, RunCoachingOutputV1.SCHEMA_VERSION,
+                    RunCoachingOutputV1.ResultKind.REPORT_ONLY,
+                    new RunCoachingOutputV1.Report("요약", List.of(
+                            RunCoachingOutputV1.EvidenceRef.CURRENT_DISTANCE_OUTCOME
+                    )),
+                    null
+            );
+            AiModelResult result = AiModelResult.coaching("test-model",
+                    new ProviderCoachingResult(
+                            new ValidatedCoachingOutputV1(output,
+                                    DistanceEnvelopeResult.NoProposalReason.DISTANCE_MISSING),
+                            new ProviderResponseMetadata(
+                                    "test-model", null, 2L, 3L, 5L, 7L
+                            )
+                    ));
+
+            assertEquals("SUCCEEDED", attempts.completeCoachingSuccess(
+                    claim, "coaching-db", result, now.plusSeconds(1)
+            ).name());
+            assertEquals("SUCCEEDED", fixture.jdbc.sql("""
+                    SELECT state FROM ai_generation_job WHERE job_id = :jobId
+                    """).param("jobId", jobId).query(String.class).single());
+            assertEquals("SUCCEEDED", fixture.jdbc.sql("""
+                    SELECT outcome FROM ai_generation_attempt WHERE job_id = :jobId
+                    """).param("jobId", jobId).query(String.class).single());
+            assertEquals("REPORT_ONLY", fixture.jdbc.sql("""
+                    SELECT result_kind FROM run_coaching_generation_result WHERE job_id = :jobId
+                    """).param("jobId", jobId).query(String.class).single());
+            assertEquals(0L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM run_ai_report WHERE session_id = :session
+                    """).param("session", source.currentSessionId()).query(Long.class).single());
         }
     }
 
