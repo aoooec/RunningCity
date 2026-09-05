@@ -1,5 +1,7 @@
 package com.runningcity.domain.repository
 
+import com.runningcity.domain.model.PhoneTerminalResult
+
 /**
  * 📡 LocationRepository (Repository Interface)
  * ────────────────────────────────────────────────
@@ -11,8 +13,8 @@ package com.runningcity.domain.repository
 interface LocationRepository {
 
     /** 🟢 세션 시작 (ForegroundService 실행) */
-    suspend fun startSession()
+    suspend fun startSession(sessionId: Long)
 
     /** 🔴 세션 종료 (서비스 중단 + 서버 업로드) */
-    suspend fun stopSession()
+    suspend fun stopSession(sessionId: Long): PhoneTerminalResult
 }

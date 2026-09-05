@@ -11,5 +11,5 @@ import javax.inject.Inject
  * ────────────────────────────────────────────────
  */
 class StartSessionUseCase @Inject constructor(private val repository: LocationRepository) {
-    suspend operator fun invoke() = repository.startSession()
+    suspend operator fun invoke(sessionId: Long) = repository.startSession(sessionId)
 }

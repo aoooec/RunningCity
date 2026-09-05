@@ -13,7 +13,8 @@ describe("same-device active run return", () => {
     expect(canReturnToActiveRun(7, 11, marker)).toBe(true);
     expect(canReturnToActiveRun(8, 11, marker)).toBe(false);
     expect(canReturnToActiveRun(7, 12, marker)).toBe(false);
-    expect(canReturnToActiveRun(7, 11, { ...marker, nativeState: "PAUSED" })).toBe(false);
+    expect(canReturnToActiveRun(7, 11, { ...marker, nativeState: "PAUSED" })).toBe(true);
+    expect(canReturnToActiveRun(7, 11, { ...marker, nativeState: "STOPPED" })).toBe(false);
     expect(canReturnToActiveRun(7, 11, null)).toBe(false);
   });
 });

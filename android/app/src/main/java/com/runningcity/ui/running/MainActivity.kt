@@ -22,7 +22,10 @@ import androidx.core.content.ContextCompat
 import com.runningcity.BuildConfig
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.collectLatest
+import com.google.gson.Gson
+import org.json.JSONObject
 import kotlinx.coroutines.launch
 
 /**
@@ -83,6 +86,7 @@ class MainActivity : ComponentActivity() {
                     val json = """
                         {
                             "type": "RUNNING_STATE",
+                            "sessionId": ${state.sessionId ?: "null"},
                             "isRunning": ${state.isRunning},
                             "distanceKm": ${state.distanceKm},
                             "durationSec": ${state.durationSec},
@@ -99,6 +103,31 @@ class MainActivity : ComponentActivity() {
                     coroutineScope.launch {
                         webView?.evaluateJavascript(jsCode, null)
                     }
+                }
+            }
+
+            LaunchedEffect(viewModel) {
+                viewModel.terminalEvents.collect { event ->
+                    val json = when (event) {
+                        is RunningViewModel.TerminalEvent.Success -> """
+                            {
+                                "type": "RUNNING_TERMINAL_RESULT",
+                                "sessionId": ${event.sessionId},
+                                "payload": ${Gson().toJson(event.result)}
+                            }
+                        """.trimIndent()
+                        is RunningViewModel.TerminalEvent.Failure -> JSONObject().apply {
+                            put("type", "RUNNING_TERMINAL_ERROR")
+                            put("sessionId", event.sessionId)
+                            put("message", event.message)
+                        }.toString()
+                    }
+                    val jsCode = """
+                        if (typeof window.onAndroidMessage === 'function') {
+                            window.onAndroidMessage($json);
+                        }
+                    """.trimIndent()
+                    webView?.evaluateJavascript(jsCode, null)
                 }
             }
         }

@@ -2,7 +2,6 @@ package com.runningcity.data.location
 
 import android.location.Location
 import com.runningcity.data.model.LocationDto
-import java.util.concurrent.CopyOnWriteArrayList
 
 /**
  * 📦 LocationBufferManager
@@ -15,12 +14,16 @@ import java.util.concurrent.CopyOnWriteArrayList
 object LocationBufferManager {
 
     // 위치 데이터 버퍼 (Thread-safe)
-    private val buffer = CopyOnWriteArrayList<LocationDto>()
+    private val uploadBuffer = mutableListOf<LocationDto>()
+    private val sessionArchive = mutableListOf<LocationDto>()
+    private var activeSessionId: Long? = null
+    private var startedAt: Long? = null
 
     /**
      * ➕ 위치 추가
      * - Location → LocationDto 변환 후 버퍼에 저장
      */
+    @Synchronized
     fun addLocation(location: Location) {
         val dto = LocationDto(
             latitude = location.latitude,
@@ -32,28 +35,60 @@ object LocationBufferManager {
             provider = location.provider,
             timestamp = System.currentTimeMillis()
         )
-        buffer.add(dto)
+        uploadBuffer.add(dto)
+        sessionArchive.add(dto)
+    }
+
+    @Synchronized
+    fun beginSession(sessionId: Long, startedAt: Long) {
+        uploadBuffer.clear()
+        sessionArchive.clear()
+        activeSessionId = sessionId
+        this.startedAt = startedAt
     }
 
     /**
      * 🧹 버퍼 초기화
      */
+    @Synchronized
     fun clear() {
-        buffer.clear()
+        uploadBuffer.clear()
+        sessionArchive.clear()
+        activeSessionId = null
+        startedAt = null
     }
 
     /**
      * 🚀 버퍼에 있는 데이터를 반환 후 비우기
      * - stopSession() 호출 시 사용
      */
+    @Synchronized
     fun flush(): List<LocationDto> {
-        val copy = buffer.toList() // 현재 버퍼 내용을 복사
-        buffer.clear()             // 비우기
+        val copy = uploadBuffer.toList()
+        uploadBuffer.clear()
         return copy
+    }
+
+    @Synchronized
+    fun restoreUpload(locations: List<LocationDto>) {
+        uploadBuffer.addAll(0, locations)
+    }
+
+    @Synchronized
+    fun terminalSnapshot(sessionId: Long): Pair<Long, List<LocationDto>> {
+        check(activeSessionId == sessionId) { "Terminal session does not match active session" }
+        return checkNotNull(startedAt) to sessionArchive.toList()
+    }
+
+    @Synchronized
+    fun completeSession(sessionId: Long) {
+        check(activeSessionId == sessionId) { "Completed session does not match active session" }
+        clear()
     }
 
     /**
      * 🔍 현재 버퍼 크기 확인 (디버그용)
      */
-    fun size(): Int = buffer.size
+    @Synchronized
+    fun size(): Int = uploadBuffer.size
 }

@@ -55,6 +55,6 @@ export function canReturnToActiveRun(
     marker &&
       marker.ownerUserId === ownerUserId &&
       marker.sessionId === serverSessionId &&
-      marker.nativeState === "RUNNING",
+      (marker.nativeState === "RUNNING" || marker.nativeState === "PAUSED"),
   );
 }

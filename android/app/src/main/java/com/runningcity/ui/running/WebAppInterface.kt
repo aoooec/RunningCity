@@ -244,7 +244,6 @@ class WebAppInterface(
             if (sessionIdLong != null) {
                 // 실제 세션 시작 로직으로 전달
                 viewModel.startSession(sessionIdLong)
-                sendToReact("""{"type": "RUNNING_STATE", "state": "STARTED"}""")
                 
                 // 워치에 시작 메시지 전송
                 CoroutineScope(Dispatchers.IO).launch {
@@ -270,8 +269,6 @@ class WebAppInterface(
             if (sessionIdLong != null) {
                 // 실제 세션 종료 로직으로 전달
                 viewModel.stopSession(sessionIdLong)
-                sendToReact("""{"type": "RUNNING_STATE", "state": "STOPPED"}""")
-                
                 // 워치에 중지 메시지 전송
                 CoroutineScope(Dispatchers.IO).launch {
                     WatchCommunicationHelper.sendStopWorkout(context)
@@ -296,7 +293,7 @@ class WebAppInterface(
             CoroutineScope(Dispatchers.IO).launch {
                 WatchCommunicationHelper.sendPauseWorkout(context)
             }
-            sendToReact("""{"type": "RUNNING_STATE", "state": "PAUSED"}""")
+            sendToReact("""{"type": "RUNNING_STATE", "sessionId": $sessionId, "state": "PAUSED"}""")
         } catch (e: Exception) {
             Log.e("WebAppInterface", "pauseRunning() 예외 발생: ${e.message}")
         }
@@ -314,7 +311,7 @@ class WebAppInterface(
             CoroutineScope(Dispatchers.IO).launch {
                 WatchCommunicationHelper.sendResumeWorkout(context)
             }
-            sendToReact("""{"type": "RUNNING_STATE", "state": "RUNNING"}""")
+            sendToReact("""{"type": "RUNNING_STATE", "sessionId": $sessionId, "state": "RUNNING"}""")
         } catch (e: Exception) {
             Log.e("WebAppInterface", "resumeRunning() 예외 발생: ${e.message}")
         }

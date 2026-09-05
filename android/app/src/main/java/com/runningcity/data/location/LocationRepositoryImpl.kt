@@ -9,6 +9,7 @@ import com.runningcity.domain.repository.LocationRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.runningcity.domain.model.PhoneTerminalResult
 import javax.inject.Inject
 
 /**
@@ -25,9 +26,9 @@ class LocationRepositoryImpl @Inject constructor(
 ) : LocationRepository {
 
     /** 🟢 세션 시작 */
-    override suspend fun startSession() = withContext(Dispatchers.IO) {
+    override suspend fun startSession(sessionId: Long) = withContext(Dispatchers.IO) {
         // 1️⃣ 기존 버퍼 초기화
-        LocationBufferManager.clear()
+        LocationBufferManager.beginSession(sessionId, System.currentTimeMillis())
 
         // 2️⃣ ForegroundService 실행
         val intent = Intent(context, LocationService::class.java)
@@ -35,7 +36,7 @@ class LocationRepositoryImpl @Inject constructor(
     }
 
     /** 🔴 세션 종료 */
-    override suspend fun stopSession() = withContext(Dispatchers.IO) {
+    override suspend fun stopSession(sessionId: Long): PhoneTerminalResult = withContext(Dispatchers.IO) {
         // 1️⃣ ForegroundService 종료
         val intent = Intent(context, LocationService::class.java)
         context.stopService(intent)
@@ -52,10 +53,20 @@ class LocationRepositoryImpl @Inject constructor(
                     println("⚠️ 업로드 실패: ${response.code()}")
                 }
             } catch (e: Exception) {
+                LocationBufferManager.restoreUpload(batch)
                 println("🚨 업로드 중 예외 발생: ${e.message}")
             }
         } else {
             println("ℹ️ 업로드할 위치 데이터 없음.")
         }
+
+        val (startedAt, locations) = LocationBufferManager.terminalSnapshot(sessionId)
+        val result = PhoneTerminalResultFactory.create(
+            startedAt = startedAt,
+            endedAt = System.currentTimeMillis(),
+            locations = locations
+        )
+        LocationBufferManager.completeSession(sessionId)
+        result
     }
 }

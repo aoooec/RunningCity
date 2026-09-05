@@ -11,5 +11,5 @@ import javax.inject.Inject
  * ────────────────────────────────────────────────
  */
 class StopSessionUseCase @Inject constructor(private val repository: LocationRepository) {
-    suspend operator fun invoke() = repository.stopSession()
+    suspend operator fun invoke(sessionId: Long) = repository.stopSession(sessionId)
 }

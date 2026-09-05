@@ -13,6 +13,7 @@ export type AndroidRunningMessage =
       avgPace?: number;
     }
   | { type: "RUNNING_TERMINAL_RESULT"; sessionId: number; payload: PhoneFinishPayload }
+  | { type: "RUNNING_TERMINAL_ERROR"; sessionId: number; message: string }
   | { type: "WORKOUT_RESULT"; data: any }
   | { type: "HEART_RATE_MEASURED"; heartRate: number }
   | { type: "HEART_RATE_ERROR"; message: string; heartRate?: number }

@@ -6,10 +6,13 @@ import com.runningcity.domain.usecase.StartSessionUseCase
 import com.runningcity.domain.usecase.StopSessionUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.launch
 import android.util.Log
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import com.runningcity.domain.model.PhoneTerminalResult
 
 /**
  * 🧠 RunningViewModel
@@ -32,6 +35,7 @@ class RunningViewModel @Inject constructor(
      */
     data class RunningUiState(
         val isRunning: Boolean = false,  // 러닝 세션 실행 여부
+        val sessionId: Long? = null,
         val distanceKm: Double = 0.0,    // 총 이동 거리 (km)
         val durationSec: Long = 0L,      // 총 소요 시간 (초)
         val avgPace: Double = 0.0        // 평균 페이스 (km당 분속)
@@ -40,6 +44,14 @@ class RunningViewModel @Inject constructor(
     /** 🔁 StateFlow: 러닝 상태를 실시간 관찰 가능한 형태로 유지 */
     private val _uiState = MutableStateFlow(RunningUiState())
     val uiState: StateFlow<RunningUiState> = _uiState
+    private val _terminalEvents = MutableSharedFlow<TerminalEvent>(extraBufferCapacity = 1)
+    val terminalEvents: SharedFlow<TerminalEvent> = _terminalEvents
+    private var stopInProgress = false
+
+    sealed interface TerminalEvent {
+        data class Success(val sessionId: Long, val result: PhoneTerminalResult) : TerminalEvent
+        data class Failure(val sessionId: Long, val message: String) : TerminalEvent
+    }
 
     // ----------------------------------------------------------------------
     // ▶️ 세션 시작
@@ -58,8 +70,8 @@ class RunningViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 Log.d("RunningViewModel", "🏁 sessionId: ${sessionId}, 러닝 세션 시작")
-                startSessionUseCase() // 실제 GPS 로직 실행
-                _uiState.value = _uiState.value.copy(isRunning = true)
+                startSessionUseCase(sessionId) // 실제 GPS 로직 실행
+                _uiState.value = _uiState.value.copy(isRunning = true, sessionId = sessionId)
             } catch (e: Exception) {
                 Log.e("RunningViewModel", "❌ sessionId: ${sessionId}, 러닝 시작 실패: ${e.message}")
             }
@@ -75,19 +87,28 @@ class RunningViewModel @Inject constructor(
      * - 종료 시 isRunning = false 로 상태 갱신
      */
     fun stopSession(sessionId: Long) {
-        if (!_uiState.value.isRunning) {
+        if (!_uiState.value.isRunning || _uiState.value.sessionId != sessionId || stopInProgress) {
             Log.d("RunningViewModel", "⚠️ sessionId: ${sessionId}, 이미 중지 상태입니다.")
             return
         }
 
+        stopInProgress = true
         viewModelScope.launch {
             try {
                 Log.d("RunningViewModel", "🛑 sessionId: ${sessionId}, 러닝 세션 중지")
-                stopSessionUseCase()
+                val result = stopSessionUseCase(sessionId)
+                _terminalEvents.emit(TerminalEvent.Success(sessionId, result))
             } catch (e: Exception) {
                 Log.e("RunningViewModel", "❌ sessionId: ${sessionId}, 러닝 중지 실패: ${e.message}")
+                _terminalEvents.emit(
+                    TerminalEvent.Failure(
+                        sessionId,
+                        "저장할 위치 기록이 부족합니다. 홈에서 열린 러닝을 취소해 주세요."
+                    )
+                )
             } finally {
-                _uiState.value = _uiState.value.copy(isRunning = false)
+                _uiState.value = _uiState.value.copy(isRunning = false, sessionId = null)
+                stopInProgress = false
             }
         }
     }

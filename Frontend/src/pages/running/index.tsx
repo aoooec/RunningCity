@@ -78,6 +78,12 @@ const RunningPage = () => {
         setTerminalPayload(message.payload);
         void submitFinish(message.payload);
       }
+
+      if (message.type === "RUNNING_TERMINAL_ERROR" && message.sessionId === sessionId) {
+        setFinishError(message.message);
+        setIsFinishing(false);
+        setState("STOPPED");
+      }
     });
   }, [sessionId]);
 
@@ -154,6 +160,15 @@ const RunningPage = () => {
                 onClick={() => void submitFinish(terminalPayload)}
               >
                 같은 기록 다시 저장
+              </button>
+            )}
+            {!terminalPayload && (
+              <button
+                type="button"
+                className="mt-3 w-full rounded border border-red-400 px-3 py-2"
+                onClick={() => navigate("/", { replace: true })}
+              >
+                홈에서 열린 러닝 확인
               </button>
             )}
           </div>

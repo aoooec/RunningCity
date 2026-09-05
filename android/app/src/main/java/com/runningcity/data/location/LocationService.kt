@@ -17,7 +17,6 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.runningcity.R
 import com.runningcity.data.location.LocationBufferManager
-import com.runningcity.data.model.toLocation
 import com.runningcity.data.network.LocationApiService
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
@@ -110,7 +109,7 @@ class LocationService : Service() {
         } catch (e: Exception) { //3회 다 실패하면 오류 로그 출력 후 버퍼 복원 (데이터 손실 방지)
             println("⚠️ [LocationService] 위치 전송 실패 ($reason): ${e.message}")
             // 실패 시 복원 (선택)
-            locations.forEach { LocationBufferManager.addLocation(it.toLocation()) }
+            LocationBufferManager.restoreUpload(locations)
         }
     }
 
