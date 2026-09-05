@@ -16,3 +16,17 @@ CREATE INDEX coaching_result_seen_owner_idx
 
 COMMENT ON TABLE run_coaching_result_seen IS
     'One-way owner-scoped receipt; result reads never insert or update this table';
+
+CREATE FUNCTION reject_run_coaching_result_seen_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'coaching result seen receipt is immutable'
+        USING ERRCODE = '55000';
+END;
+$$;
+
+CREATE TRIGGER trg_reject_run_coaching_result_seen_change
+    BEFORE UPDATE ON run_coaching_result_seen
+    FOR EACH ROW EXECUTE FUNCTION reject_run_coaching_result_seen_change();

@@ -342,6 +342,11 @@ class CoachingInputDatabaseTest {
                     FROM run_coaching_input_mission_source
                     WHERE input_id = :inputId
                     """).param("inputId", inputWithSource).query(Long.class).single());
+            assertThrows(DataAccessException.class, () -> fixture.jdbc.sql("""
+                    UPDATE run_coaching_input_mission_source
+                    SET target_metres = target_metres + 100
+                    WHERE input_id = :inputId
+                    """).param("inputId", inputWithSource).update());
 
             long otherOwner = fixture.user();
             SourceSet sourceLess = fixture.currentWithoutAnchor(otherOwner, 3_000L);
@@ -559,6 +564,11 @@ class CoachingInputDatabaseTest {
             second.get(5, TimeUnit.SECONDS);
 
             assertEquals(1L, fixture.seenCount(source.currentSessionId()));
+            assertThrows(DataAccessException.class, () -> fixture.jdbc.sql("""
+                    UPDATE run_coaching_result_seen
+                    SET seen_at = seen_at + INTERVAL '1 second'
+                    WHERE session_id = :sessionId
+                    """).param("sessionId", source.currentSessionId()).update());
             assertTrue(results.get(owner, source.currentSessionId()).seen());
             assertTrue(results.unseen(owner).isEmpty());
             assertEquals(

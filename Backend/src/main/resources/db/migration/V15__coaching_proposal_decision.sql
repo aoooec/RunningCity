@@ -1,6 +1,14 @@
 ALTER TABLE run_coaching_generation_result
     ADD CONSTRAINT coaching_result_job_input_uk UNIQUE (job_id, input_id);
 
+ALTER TABLE run_session
+    ADD CONSTRAINT run_session_coaching_owner_uk UNIQUE (session_id, user_id);
+
+ALTER TABLE ai_generation_job
+    ADD CONSTRAINT ai_generation_job_coaching_owner_uk UNIQUE (
+        job_id, user_id, session_id
+    );
+
 ALTER TABLE run_coaching_mission
     ADD COLUMN activation_session_id BIGINT,
     ADD COLUMN activation_origin VARCHAR(32) NOT NULL DEFAULT 'PROPOSAL_DECISION'
@@ -19,6 +27,21 @@ ALTER TABLE run_coaching_mission
     ADD CONSTRAINT coaching_mission_activation_session_fk
         FOREIGN KEY (activation_session_id) REFERENCES run_session(session_id)
         ON DELETE RESTRICT,
+    ADD CONSTRAINT coaching_mission_identity_owner_uk UNIQUE (
+        mission_id, owner_user_id
+    ),
+    ADD CONSTRAINT coaching_mission_activation_owner_fk FOREIGN KEY (
+        activation_session_id, owner_user_id
+    ) REFERENCES run_session(session_id, user_id) ON DELETE RESTRICT,
+    ADD CONSTRAINT coaching_mission_activation_result_owner_fk FOREIGN KEY (
+        activation_result_job_id, owner_user_id, activation_session_id
+    ) REFERENCES ai_generation_job(job_id, user_id, session_id) ON DELETE RESTRICT,
+    ADD CONSTRAINT coaching_mission_source_owner_fk FOREIGN KEY (
+        source_mission_id, owner_user_id
+    ) REFERENCES run_coaching_mission(mission_id, owner_user_id) ON DELETE RESTRICT,
+    ADD CONSTRAINT coaching_mission_completion_owner_fk FOREIGN KEY (
+        completed_by_session_id, owner_user_id
+    ) REFERENCES run_session(session_id, user_id) ON DELETE RESTRICT,
     ADD CONSTRAINT coaching_mission_activation_source_chk CHECK (
         (activation_origin = 'PROPOSAL_DECISION'
             AND activation_result_job_id IS NOT NULL)
@@ -30,6 +53,20 @@ ALTER TABLE run_coaching_mission
 
 CREATE UNIQUE INDEX coaching_mission_activation_origin_uk
     ON run_coaching_mission(activation_session_id, activation_origin);
+
+CREATE FUNCTION reject_coaching_input_mission_source_change()
+RETURNS trigger
+LANGUAGE plpgsql
+AS $$
+BEGIN
+    RAISE EXCEPTION 'coaching input mission source is immutable'
+        USING ERRCODE = '55000';
+END;
+$$;
+
+CREATE TRIGGER trg_reject_coaching_input_mission_source_change
+    BEFORE UPDATE ON run_coaching_input_mission_source
+    FOR EACH ROW EXECUTE FUNCTION reject_coaching_input_mission_source_change();
 
 CREATE TABLE run_coaching_proposal_decision (
     result_job_id BIGINT PRIMARY KEY,
@@ -50,6 +87,12 @@ CREATE TABLE run_coaching_proposal_decision (
     CONSTRAINT coaching_decision_input_owner_fk FOREIGN KEY (
         input_id, owner_user_id, session_id
     ) REFERENCES ai_generation_input(input_id, user_id, session_id) ON DELETE RESTRICT,
+    CONSTRAINT coaching_decision_expected_owner_fk FOREIGN KEY (
+        expected_active_mission_id, owner_user_id
+    ) REFERENCES run_coaching_mission(mission_id, owner_user_id) ON DELETE RESTRICT,
+    CONSTRAINT coaching_decision_resulting_owner_fk FOREIGN KEY (
+        resulting_mission_id, owner_user_id
+    ) REFERENCES run_coaching_mission(mission_id, owner_user_id) ON DELETE RESTRICT,
     CONSTRAINT coaching_decision_shape_chk CHECK (
         (decision_type = 'REJECT' AND resulting_mission_id IS NULL
             AND expected_active_mission_id IS NULL)
@@ -87,7 +130,13 @@ CREATE TABLE run_coaching_report_only_maintain_action (
         REFERENCES run_coaching_generation_result(job_id, input_id) ON DELETE CASCADE,
     CONSTRAINT coaching_report_maintain_input_owner_fk FOREIGN KEY (
         input_id, owner_user_id, session_id
-    ) REFERENCES ai_generation_input(input_id, user_id, session_id) ON DELETE RESTRICT
+    ) REFERENCES ai_generation_input(input_id, user_id, session_id) ON DELETE RESTRICT,
+    CONSTRAINT coaching_report_maintain_source_owner_fk FOREIGN KEY (
+        source_mission_id, owner_user_id
+    ) REFERENCES run_coaching_mission(mission_id, owner_user_id) ON DELETE RESTRICT,
+    CONSTRAINT coaching_report_maintain_resulting_owner_fk FOREIGN KEY (
+        resulting_mission_id, owner_user_id
+    ) REFERENCES run_coaching_mission(mission_id, owner_user_id) ON DELETE RESTRICT
 );
 
 CREATE TRIGGER trg_reject_run_coaching_report_maintain_change
