@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useReportDetailQuery } from "@/entities/report/api/useReportDetailQuery";
 import ReportRouteMap from "@/entities/report/ui/ReportRouteMap";
-import { metersToKm, formatPace, formatDuration } from "@/shared/lib/format";
+import { formatPace, formatDuration } from "@/shared/lib/format";
 import { CommonButton } from "@/shared/ui";
 import { useRegenerateAiReport } from "@/entities/report/api/useRegenerateAiReport";
 import { CoachingJourneyPanel } from "@/entities/coaching/ui/CoachingJourneyPanel";
@@ -25,7 +25,8 @@ export default function ReportDetailPage() {
 
   const s = data?.summary;
   const hasAiReport = !!data?.aiReport?.content;
-  const isCoachingExperience = routeState?.experienceMode === "COACHING_V1" || Boolean(
+  const isCoachingExperience = data?.coachingEvaluation != null ||
+    routeState?.experienceMode === "COACHING_V1" || Boolean(
     lastFinished &&
       lastFinished.ownerUserId === userId &&
       lastFinished.sessionId === sessionId &&
@@ -91,8 +92,16 @@ export default function ReportDetailPage() {
         <ReportRouteMap geojson={data.route?.geojson} height={260} />
       </div>
 
+      {data.coachingEvaluation?.state === "EVALUATED" && (
+        <div className="mt-4 rounded border border-cyan-700 p-3 text-sm">
+          {data.coachingEvaluation.completionStatus === "COMPLETED_BY_THIS_RUN" && "이 러닝으로 코칭 목표를 달성했어요."}
+          {data.coachingEvaluation.completionStatus === "ALREADY_COMPLETED" && "목표는 이전 러닝에서 이미 달성됐어요."}
+          {data.coachingEvaluation.completionStatus === "MISSION_REMAINS_ACTIVE" && "코칭 목표가 계속 진행 중이에요."}
+        </div>
+      )}
+
       {/* AI Report: 줄글 그대로 렌더링 */}
-      <div className="mt-6 rounded border p-4">
+      {!isCoachingExperience && <div className="mt-6 rounded border p-4">
         <div className="mb-2 text-sm font-semibold">AI Report</div>
         {hasAiReport ? (
           <p className="text-content leading-relaxed whitespace-pre-line">
@@ -110,7 +119,9 @@ export default function ReportDetailPage() {
             </CommonButton>
           </div>
         )}
-      </div>
+      </div>}
+
+      {isCoachingExperience && <CoachingJourneyPanel sessionId={sessionId} />}
 
       <div className="mt-4">
         <div className="mb-2 text-base font-semibold">획득 보상</div>
@@ -126,7 +137,6 @@ export default function ReportDetailPage() {
         </div>
       </div>
 
-      {isCoachingExperience && <CoachingJourneyPanel sessionId={sessionId} />}
     </div>
   );
 }

@@ -42,7 +42,7 @@ public class ReportController {
             @RequestParam int month
             // ,@AuthenticationPrincipal UserDetails userDetails
     ) {
-        return reportService.getMonthly(userId, year, month);
+        return reportService.getMonthly(requireMatchingUser(userId), year, month);
     }
 
 
@@ -52,7 +52,9 @@ public class ReportController {
             @PathVariable("sid") Long sessionId
             // ,@AuthenticationPrincipal(expression = "userId") Long userId // 프로젝트에 맞춰 수정
     ) {
-        ReportDetailResponse data = reportService.getReportDetail(userId, sessionId);
+        ReportDetailResponse data = reportService.getReportDetail(
+                requireMatchingUser(userId), sessionId
+        );
         return ResponseEntity.ok(ApiResponse.success(CommonResponseCode.SUCCESS, data));
     }
 
@@ -83,5 +85,13 @@ public class ReportController {
         };
         return ResponseEntity.status(status)
                 .body(ApiResponse.success(responseCode, response));
+    }
+
+    private long requireMatchingUser(Long requestedUserId) {
+        long authenticatedUserId = currentUser.requireUserId();
+        if (requestedUserId == null || requestedUserId.longValue() != authenticatedUserId) {
+            throw new BaseException(CommonResponseCode.FORBIDDEN);
+        }
+        return authenticatedUserId;
     }
 }

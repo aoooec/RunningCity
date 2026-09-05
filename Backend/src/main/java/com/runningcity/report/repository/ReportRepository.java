@@ -16,6 +16,7 @@ public interface ReportRepository extends JpaRepository<RunSession, Long> {
     @Query("""
   select rs from RunSession rs
   where rs.userId = :userId
+    and rs.endTime is not null
     and rs.startTime >= :start
     and rs.startTime <  :end
   order by rs.startTime desc

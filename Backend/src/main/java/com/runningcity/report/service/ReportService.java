@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import com.runningcity.report.dto.ReportResponse;
 
 import com.runningcity.report.repository.ReportRepository;
+import com.runningcity.report.repository.ReportCoachingProjectionRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.runningcity.report.dto.ReportDetailResponse;
 import com.runningcity.report.exception.ReportResponseCode;
@@ -26,6 +27,7 @@ public class ReportService {
     private final ReportRepository reportRepository;
     private final ReportNativeRepository nativeRepository;
     private final RunAiReportRepository aiReportRepository;
+    private final ReportCoachingProjectionRepository coachingProjectionRepository;
 
 
     public ReportResponse getMonthly(Long userId, int year, int month) {
@@ -70,6 +72,12 @@ public class ReportService {
                 toPaceString(avgPaceSec)
         );
 
+        Set<Long> coachingCompletedSessionIds = coachingProjectionRepository
+                .findCoachingCompletedSessionIds(
+                        userId,
+                        sessions.stream().map(RunSession::getSessionId).toList()
+                );
+
         // records
         List<ReportResponse.RunningRecordDto> records = sessions.stream()
                 .map(rs -> new ReportResponse.RunningRecordDto(
@@ -79,7 +87,10 @@ public class ReportService {
                         toPaceString(rs.getAvgPace()),
                         toTimeString(rs.getDuration()),
                         rs.getType(),
-                        rs.getStartTime().atZone(KST).toOffsetDateTime().toString()
+                        rs.getStartTime().atZone(KST).toOffsetDateTime().toString(),
+                        coachingCompletedSessionIds.contains(rs.getSessionId())
+                                ? "COACHING_MISSION_COMPLETED"
+                                : "RUN_COMPLETED"
 
                 ))
                 .toList();
@@ -155,6 +166,9 @@ public class ReportService {
                 .rewards(rewards)
                 .route(route)
                 .aiReport(aiDto)
+                .coachingEvaluation(
+                        coachingProjectionRepository.findDetail(userId, sessionId)
+                )
                 .build();
     }
 

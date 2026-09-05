@@ -24,6 +24,17 @@ export type ReportDetail = {
   aiReport?: {
     content: string;
   } | null;
+  coachingEvaluation: {
+    state: "NOT_APPLICABLE" | "PENDING" | "EVALUATED";
+    outcome: "MET" | "NOT_MET" | "UNVERIFIABLE" | null;
+    reason: "TARGET_REACHED" | "BELOW_TARGET" | "DISTANCE_MISSING" | "DISTANCE_INVALID" | null;
+    targetMetres: number | null;
+    completionStatus:
+      | "COMPLETED_BY_THIS_RUN"
+      | "ALREADY_COMPLETED"
+      | "MISSION_REMAINS_ACTIVE"
+      | null;
+  } | null;
 };
 
 export type ReportListItem = {

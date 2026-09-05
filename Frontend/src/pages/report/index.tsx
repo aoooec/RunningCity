@@ -19,6 +19,7 @@ type RecordItem = {
   runningTime: string;
   runningType: string;
   startTime: string;
+  completionClassification: "RUN_COMPLETED" | "COACHING_MISSION_COMPLETED";
 };
 
 type MonthlyResponse = {
@@ -256,6 +257,11 @@ const formatTimeHHMM = (isoString: string) => {
                       </div>
                     </div>
                     <div className="flex flex-col items-end gap-2">
+                      {r.completionClassification === "COACHING_MISSION_COMPLETED" && (
+                        <div className="border-primary bg-primary/10 text-primary rounded-full border px-3 py-1 text-xs whitespace-nowrap">
+                          코칭 목표 달성
+                        </div>
+                      )}
                       <div className="border-primary/40 bg-section-bg text-desc text-custom-gray rounded-full border px-3 py-1 whitespace-nowrap">
                         {toKoreanType(r.runningType)}
                       </div>

@@ -27,6 +27,7 @@ public record ReportResponse(
             String avgPace,
             String runningTime,
             String runningType,
-            String startTime
+            String startTime,
+            String completionClassification
     ) {}
 }

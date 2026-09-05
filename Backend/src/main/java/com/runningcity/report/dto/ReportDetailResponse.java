@@ -12,6 +12,7 @@ public class ReportDetailResponse {
     private Rewards rewards;       // nullable
     private Route route;           // nullable
     private AiReport aiReport;
+    private CoachingEvaluation coachingEvaluation;
 
     @Getter
     @NoArgsConstructor
@@ -51,5 +52,14 @@ public class ReportDetailResponse {
     @Builder
     public static class AiReport {
         private String content; // AI 리포트 내용
+    }
+
+    public record CoachingEvaluation(
+            String state,
+            String outcome,
+            String reason,
+            Long targetMetres,
+            String completionStatus
+    ) {
     }
 }
