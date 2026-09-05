@@ -38,6 +38,7 @@ public class DistanceSnapshotAfterCommitAdapter implements DistanceSnapshotReque
                     "event=distance_snapshot_materialization_failed errorCode={}",
                     exception.getErrorCode()
             );
+            return;
         } catch (RuntimeException exception) {
             log.error(
                     "event=distance_snapshot_materialization_failed errorCode=MATERIALIZATION_FAILED"

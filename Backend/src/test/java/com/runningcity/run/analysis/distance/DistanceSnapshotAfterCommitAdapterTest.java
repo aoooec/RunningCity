@@ -17,6 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 class DistanceSnapshotAfterCommitAdapterTest {
@@ -41,10 +42,12 @@ class DistanceSnapshotAfterCommitAdapterTest {
     }
 
     @Test
-    void boundedInvariantFailureDoesNotEscapeAdapter() {
+    void conflictPayloadMismatchStopsEvaluationAndReadinessWithoutEscaping() {
         DistanceSnapshotMaterializer materializer = mock(DistanceSnapshotMaterializer.class);
+        MissionEvaluationRequestPort evaluation = mock(MissionEvaluationRequestPort.class);
+        CoachingReadinessRequestPort readiness = mock(CoachingReadinessRequestPort.class);
         DistanceSnapshotAfterCommitAdapter adapter =
-                new DistanceSnapshotAfterCommitAdapter(materializer);
+                new DistanceSnapshotAfterCommitAdapter(materializer, evaluation, readiness);
         when(materializer.materialize(11L)).thenThrow(
                 new DistanceSnapshotMaterializationException(
                         DistanceSnapshotMaterializationException.ErrorCode
@@ -53,6 +56,7 @@ class DistanceSnapshotAfterCommitAdapterTest {
         );
 
         assertDoesNotThrow(() -> adapter.afterFirstAppliedPhoneFinish(11L));
+        verifyNoInteractions(evaluation, readiness);
     }
 
     @Test
