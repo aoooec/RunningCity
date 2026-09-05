@@ -348,8 +348,8 @@ def main() -> int:
             if [item["outcome"] for item in final["attempts"]] != ["LEASE_EXPIRED", "SUCCEEDED"]:
                 raise Stop("RESTART_ATTEMPT_OUTCOME_MISMATCH")
             manual_url = f"http://127.0.0.1:{port2}/api/v1/report/{session_id}/ai?userId={user_id}"
-            first_manual, body1 = request(manual_url, "POST", None)
-            second_manual, body2 = request(manual_url, "POST", None)
+            first_manual, body1 = request(manual_url, "POST", None, bearer)
+            second_manual, body2 = request(manual_url, "POST", None, bearer)
             if first_manual != 200 or second_manual != 200 or body1 != body2:
                 raise Stop("STORED_MANUAL_RESPONSE_MISMATCH")
             events.append({"scenario": "restart", "killed_pid": killed_pid,
