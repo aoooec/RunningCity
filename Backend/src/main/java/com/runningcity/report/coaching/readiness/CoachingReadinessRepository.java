@@ -222,7 +222,21 @@ public class CoachingReadinessRepository {
                   AND run.end_time IS NOT NULL
                   AND run.finish_payload_schema_version = 1
                   AND run.finish_payload_sha256 IS NOT NULL
+                  AND run.coaching_cancelled_at IS NULL
                   AND run.reflection_terminal_reason IS NOT NULL
+                  AND (
+                      run.coaching_binding_contract_version IS NULL
+                      OR run.coaching_mission_at_start_id IS NULL
+                      OR EXISTS (
+                          SELECT 1
+                          FROM run_coaching_mission_evaluation evaluation
+                          WHERE evaluation.session_id = run.session_id
+                            AND evaluation.owner_user_id = run.user_id
+                            AND evaluation.mission_id = run.coaching_mission_at_start_id
+                            AND evaluation.evaluator_version =
+                                'RCV2-MISSION-EVALUATOR-001'
+                      )
+                  )
                   AND (
                       (
                           run.reflection_terminal_reason = 'SUBMITTED'

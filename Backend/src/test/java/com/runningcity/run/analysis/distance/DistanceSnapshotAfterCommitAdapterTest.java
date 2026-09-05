@@ -1,6 +1,7 @@
 package com.runningcity.run.analysis.distance;
 
 import com.runningcity.auth.security.CurrentUser;
+import com.runningcity.report.coaching.evaluation.MissionEvaluationRequestPort;
 import com.runningcity.report.coaching.readiness.CoachingReadinessRequestPort;
 import com.runningcity.report.service.AiGenerationModeRouter;
 import com.runningcity.run.controller.RunController;
@@ -9,9 +10,12 @@ import com.runningcity.run.service.RunService;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.ResponseEntity;
 
+import java.util.Optional;
+
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -20,14 +24,20 @@ class DistanceSnapshotAfterCommitAdapterTest {
     @Test
     void successfulMaterializationRequestsReadinessAfterTransactionReturns() {
         DistanceSnapshotMaterializer materializer = mock(DistanceSnapshotMaterializer.class);
+        MissionEvaluationRequestPort evaluation = mock(MissionEvaluationRequestPort.class);
         CoachingReadinessRequestPort readiness = mock(CoachingReadinessRequestPort.class);
+        when(materializer.materialize(11L)).thenReturn(
+                Optional.of(mock(DistanceAnalysisSnapshot.class))
+        );
         DistanceSnapshotAfterCommitAdapter adapter =
-                new DistanceSnapshotAfterCommitAdapter(materializer, readiness);
+                new DistanceSnapshotAfterCommitAdapter(materializer, evaluation, readiness);
 
         adapter.afterFirstAppliedPhoneFinish(11L);
 
-        verify(materializer).materialize(11L);
-        verify(readiness).afterSourceMayBeReady(11L);
+        var ordered = inOrder(materializer, evaluation, readiness);
+        ordered.verify(materializer).materialize(11L);
+        ordered.verify(evaluation).afterDistanceSnapshotReady(11L);
+        ordered.verify(readiness).afterSourceMayBeReady(11L);
     }
 
     @Test
