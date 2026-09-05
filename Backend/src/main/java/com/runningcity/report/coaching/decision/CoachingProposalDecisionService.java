@@ -33,10 +33,6 @@ public class CoachingProposalDecisionService {
         if (!"PROPOSAL".equals(proposal.resultKind()) || proposal.targetMetres() == null) {
             throw proposalUnavailable();
         }
-        if (request.type() == CoachingProposalDecisionType.REJECT && proposal.hasSource()) {
-            throw new BaseException(CoachingDecisionResponseCode.DECISION_NOT_ALLOWED);
-        }
-
         Optional<ExistingDecision> existing = repository.findDecision(proposal.resultJobId());
         if (existing.isPresent()) {
             ExistingDecision retained = existing.orElseThrow();
@@ -44,6 +40,9 @@ public class CoachingProposalDecisionService {
                 throw new BaseException(CoachingDecisionResponseCode.DECISION_CONFLICT);
             }
             return response(retained, true);
+        }
+        if (request.type() == CoachingProposalDecisionType.REJECT && proposal.hasSource()) {
+            throw new BaseException(CoachingDecisionResponseCode.DECISION_NOT_ALLOWED);
         }
 
         Long resultingMissionId = switch (request.type()) {
