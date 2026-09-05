@@ -4,6 +4,17 @@ import type { ActiveMission, CoachingResult, CoachingStatus, Reflection } from "
 
 const data = <T>(response: ApiResponse<T>) => response.data;
 
+function idempotencyKey(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") {
+    return globalThis.crypto.randomUUID();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (character) => {
+    const random = Math.floor(Math.random() * 16);
+    const value = character === "x" ? random : (random & 0x3) | 0x8;
+    return value.toString(16);
+  });
+}
+
 export async function getReflection(sessionId: number): Promise<Reflection> {
   return data(await apiGet<ApiResponse<Reflection>>(`/v2/sessions/${sessionId}/reflection`));
 }
@@ -16,7 +27,7 @@ export async function submitReflection(
     `/v2/sessions/${sessionId}/reflection`,
     body,
     "PUT",
-    { "Idempotency-Key": crypto.randomUUID() },
+    { "Idempotency-Key": idempotencyKey() },
   ));
 }
 
