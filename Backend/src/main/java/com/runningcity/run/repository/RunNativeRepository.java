@@ -24,19 +24,34 @@ public class RunNativeRepository {
                               String type,
                               String deviceType,
                               Long baseId) {
+        return createSession(userId, type, deviceType, baseId, null, null);
+    }
+
+    public long createSession(Long userId,
+                              String type,
+                              String deviceType,
+                              Long baseId,
+                              String coachingLane,
+                              String coachingSelectionPolicyVersion) {
 
         var p = new MapSqlParameterSource()
                 .addValue("uid", userId)
                 .addValue("type", type)
                 .addValue("device", deviceType)
-                .addValue("baseId", baseId);
+                .addValue("baseId", baseId)
+                .addValue("coachingLane", coachingLane)
+                .addValue("coachingPolicy", coachingSelectionPolicyVersion);
 
         String sql = """
         INSERT INTO run_session (
-            user_id, type, base_id, device_type
+            user_id, type, base_id, device_type,
+            coaching_generation_lane, coaching_selection_policy_version,
+            coaching_selected_at
         )
         VALUES (
-            :uid, :type, :baseId, :device
+            :uid, :type, :baseId, :device,
+            :coachingLane, :coachingPolicy,
+            CASE WHEN :coachingLane IS NULL THEN NULL ELSE clock_timestamp() END
         )
         RETURNING session_id
         """;

@@ -2,6 +2,7 @@ package com.runningcity.run.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runningcity.global.exception.BaseException;
+import com.runningcity.report.coaching.activation.CoachingAdmissionSelector;
 import com.runningcity.run.dto.CreateSessionRequest;
 import com.runningcity.run.dto.CreateSessionResponse;
 import com.runningcity.run.dto.FinishRequest;
@@ -10,7 +11,7 @@ import com.runningcity.run.exception.RunResponseCode;
 import com.runningcity.run.fingerprint.FinishPayloadV1Canonicalizer;
 import com.runningcity.run.repository.RunNativeRepository;
 import com.runningcity.run.port.RunCompletionJobPort;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,7 +22,6 @@ import static com.runningcity.run.util.RunValidators.toInstantStrictMillis;
 import static com.runningcity.run.util.RunValidators.validateGps;
 
 @Service
-@RequiredArgsConstructor
 public class RunService {
 
     public enum FinishSessionOutcome {
@@ -32,13 +32,44 @@ public class RunService {
     private final RunNativeRepository nativeRepository;
     private final ObjectMapper objectMapper;
     private final RunCompletionJobPort completionJobPort;
+    private final CoachingAdmissionSelector coachingAdmissionSelector;
+
+    @Autowired
+    public RunService(
+            RunNativeRepository nativeRepository,
+            ObjectMapper objectMapper,
+            RunCompletionJobPort completionJobPort,
+            CoachingAdmissionSelector coachingAdmissionSelector
+    ) {
+        this.nativeRepository = nativeRepository;
+        this.objectMapper = objectMapper;
+        this.completionJobPort = completionJobPort;
+        this.coachingAdmissionSelector = coachingAdmissionSelector;
+    }
+
+    public RunService(
+            RunNativeRepository nativeRepository,
+            ObjectMapper objectMapper,
+            RunCompletionJobPort completionJobPort
+    ) {
+        this(nativeRepository, objectMapper, completionJobPort,
+                (userId, type, device) -> java.util.Optional.empty());
+    }
 
     @Transactional
     public CreateSessionResponse createSession(long userId, CreateSessionRequest req) {
 
         // baseId는 NORMAL/ENTRY 모두 nullable 허용
+        CoachingAdmissionSelector.Selection selection = coachingAdmissionSelector.select(
+                userId, req.getType(), req.getDeviceType()
+        ).orElse(null);
         long sid = nativeRepository.createSession(
-                userId, req.getType(), req.getDeviceType(), req.getBaseId()
+                userId,
+                req.getType(),
+                req.getDeviceType(),
+                req.getBaseId(),
+                selection == null ? null : selection.lane(),
+                selection == null ? null : selection.policyVersion()
         );
 
         return CreateSessionResponse.builder().sessionId(sid).build();
