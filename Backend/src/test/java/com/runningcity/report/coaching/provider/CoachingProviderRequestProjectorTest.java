@@ -42,8 +42,39 @@ class CoachingProviderRequestProjectorTest {
         assertForbiddenAbsent(request);
     }
 
+    @Test
+    void schemaTwoProjectsPriorEvaluationWithoutInternalIdentity() {
+        RunCoachingInputV1 legacy = input(true);
+        RunCoachingInputV1 schemaTwo = new RunCoachingInputV1(
+                RunCoachingInputV1.SCHEMA_VERSION,
+                legacy.ownerUserId(), legacy.sourceSessionId(), legacy.sourceSetId(),
+                legacy.runStartedAt(), legacy.sourceFinishSchemaVersion(),
+                legacy.sourceFinishSha256(), legacy.distanceSnapshotId(),
+                legacy.distanceSnapshotContractVersion(), legacy.distanceStatus(),
+                legacy.distanceReason(), legacy.distanceMetres(),
+                legacy.readinessContractVersion(), legacy.reflection(), legacy.anchor(),
+                legacy.envelope(), new RunCoachingInputV1.PriorEvaluation(
+                    RunCoachingInputV1.PriorEvaluation.State.EVALUATED,
+                    401L, 501L, "RCV2-MISSION-EVALUATOR-001",
+                    "RCV2-COACHING-CRITERIA-001", "c".repeat(64),
+                    "DISTANCE", "GTE", "METRES", 5_000L,
+                    "MET", "TARGET_REACHED", true
+                )
+        );
+
+        CoachingProviderRequestV1 projected = projector.project(schemaTwo);
+        String request = new String(projected.utf8(), StandardCharsets.UTF_8);
+        assertEquals("2", projected.schemaVersion());
+        assertEquals("RUN_COACHING_PROMPT_V2", projected.promptVersion());
+        assertTrue(request.contains("\"prior_evaluation\":{"));
+        assertTrue(request.contains("\"outcome\":\"MET\""));
+        assertTrue(request.contains("\"target_metres\":5000"));
+        assertTrue(request.contains("PRIOR_MISSION_EVALUATION"));
+        assertForbiddenAbsent(request);
+    }
+
     private void assertForbiddenAbsent(String request) {
-        for (String forbidden : new String[]{"owner", "user", "session", "source_set", "snapshot",
+        for (String forbidden : new String[]{"owner", "user", "session", "source_set", "snapshot", "mission_id",
                 "attempt", "timestamp", "sha", "hash", "gps", "route", "heart_rate", "cadence",
                 "duration", "pace", "steps", "calories", "elevation", "note", "credential"}) {
             assertFalse(request.contains(forbidden), forbidden);

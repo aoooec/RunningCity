@@ -16,10 +16,16 @@ public final class CanonicalRunCoachingInputResolver implements RunCoachingInput
         try {
             if (!"RUN_COACHING_V1".equals(request.inputKind())) throw permanent();
             JsonNode root = json.readTree(request.canonicalPayload());
+            int schemaVersion = root.required("schema_version").intValue();
+            if (schemaVersion != request.schemaVersion()) throw permanent();
             JsonNode current = root.required("current"), reflection = root.required("reflection");
             JsonNode anchor = root.required("anchor"), envelope = root.required("envelope");
+            RunCoachingInputV1.PriorEvaluation priorEvaluation =
+                    schemaVersion == RunCoachingInputV1.LEGACY_SCHEMA_VERSION
+                            ? RunCoachingInputV1.PriorEvaluation.notApplicable()
+                            : priorEvaluation(root.required("prior_evaluation"));
             RunCoachingInputV1 input = new RunCoachingInputV1(
-                    0L, current.required("source_session_id").longValue(), current.required("source_set_id").longValue(),
+                    schemaVersion, 0L, current.required("source_session_id").longValue(), current.required("source_set_id").longValue(),
                     instant(current.required("run_started_at_epoch_micros")), (short) current.required("source_finish_schema_version").intValue(),
                     current.required("source_finish_sha256").textValue(), current.required("distance_snapshot_id").longValue(),
                     current.required("distance_snapshot_contract_version").textValue(),
@@ -40,7 +46,8 @@ public final class CanonicalRunCoachingInputResolver implements RunCoachingInput
                             DistanceEnvelopeResult.Unit.valueOf(envelope.required("unit").textValue()),
                             DistanceEnvelopeResult.Operator.valueOf(envelope.required("operator").textValue()),
                             envelope.required("target_grid_metres").longValue(), nullableLong(envelope.get("inclusive_lower_bound_metres")),
-                            nullableLong(envelope.get("inclusive_upper_bound_metres")), nullableEnum(envelope.get("no_proposal_reason"))));
+                            nullableLong(envelope.get("inclusive_upper_bound_metres")), nullableEnum(envelope.get("no_proposal_reason"))),
+                    priorEvaluation);
             var canonical = RunCoachingInputCanonicalizer.canonicalize(input);
             if (!canonical.sha256().equals(request.canonicalSha256())) throw permanent();
             return input;
@@ -54,4 +61,16 @@ public final class CanonicalRunCoachingInputResolver implements RunCoachingInput
     private static Short nullableShort(JsonNode n) { return n == null || n.isNull() ? null : (short) n.intValue(); }
     private static String nullableText(JsonNode n) { return n == null || n.isNull() ? null : n.textValue(); }
     private static DistanceEnvelopeResult.NoProposalReason nullableEnum(JsonNode n) { return n == null || n.isNull() ? null : DistanceEnvelopeResult.NoProposalReason.valueOf(n.textValue()); }
+    private static Boolean nullableBoolean(JsonNode n) { return n == null || n.isNull() ? null : n.booleanValue(); }
+    private static RunCoachingInputV1.PriorEvaluation priorEvaluation(JsonNode value) {
+        return new RunCoachingInputV1.PriorEvaluation(
+                RunCoachingInputV1.PriorEvaluation.State.valueOf(value.required("state").textValue()),
+                nullableLong(value.get("evaluation_id")), nullableLong(value.get("mission_id")),
+                nullableText(value.get("evaluator_version")), nullableText(value.get("criteria_version")),
+                nullableText(value.get("criteria_sha256")), nullableText(value.get("metric")),
+                nullableText(value.get("operator")), nullableText(value.get("unit")),
+                nullableLong(value.get("target_metres")), nullableText(value.get("outcome")),
+                nullableText(value.get("reason")), nullableBoolean(value.get("completion_applied"))
+        );
+    }
 }

@@ -24,6 +24,8 @@ import com.runningcity.report.coaching.result.CoachingResultSeenRepository;
 import com.runningcity.report.coaching.result.CoachingResultSeenService;
 import com.runningcity.report.coaching.result.CoachingResultService;
 import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
+import com.runningcity.report.coaching.evaluation.MissionEvaluationRepository;
+import com.runningcity.report.coaching.evaluation.MissionEvaluationService;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
 import com.runningcity.report.coaching.output.ValidatedCoachingOutputV1;
 import com.runningcity.report.job.port.AiModelResult;
@@ -87,6 +89,71 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoachingInputDatabaseTest {
+
+    @Test
+    void concurrentMetFactsPersistTwiceButCompleteMissionAndActionSourceOnce()
+            throws Exception {
+        try (Fixture fixture = fixture();
+             ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            long owner = fixture.user();
+            SourceSet seed = fixture.currentWithoutAnchor(owner, 4_800L);
+            long seedInput = fixture.freezer.freezeIfReady(seed.sourceSetId()).orElseThrow();
+            long mission = fixture.activeMission(
+                    owner, seed.currentSessionId(), seedInput, 5_000L
+            );
+            Run first = fixture.boundRun(owner, 5_000L, mission);
+            Run second = fixture.boundRun(owner, 5_200L, mission);
+            MissionEvaluationService evaluations =
+                    fixture.context.getBean(MissionEvaluationService.class);
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+
+            Future<MissionEvaluationRepository.Stored> one = executor.submit(() -> {
+                ready.countDown(); fixture.await(start);
+                return evaluations.evaluate(first.sessionId()).orElseThrow();
+            });
+            Future<MissionEvaluationRepository.Stored> two = executor.submit(() -> {
+                ready.countDown(); fixture.await(start);
+                return evaluations.evaluate(second.sessionId()).orElseThrow();
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            MissionEvaluationRepository.Stored firstResult = one.get(10, TimeUnit.SECONDS);
+            MissionEvaluationRepository.Stored secondResult = two.get(10, TimeUnit.SECONDS);
+
+            assertEquals("MET", firstResult.outcome().name());
+            assertEquals("MET", secondResult.outcome().name());
+            assertEquals(1, (firstResult.completionApplied() ? 1 : 0)
+                    + (secondResult.completionApplied() ? 1 : 0));
+            assertEquals(1L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_mission_evaluation
+                    WHERE mission_id=:mission AND completion_applied
+                    """).param("mission", mission).query(Long.class).single());
+
+            long firstInput = fixture.freezer.freezeIfReady(
+                    fixture.activator.activateIfReady(first.sessionId())
+                            .orElseThrow().sourceSetId()
+            ).orElseThrow();
+            long secondInput = fixture.freezer.freezeIfReady(
+                    fixture.activator.activateIfReady(second.sessionId())
+                            .orElseThrow().sourceSetId()
+            ).orElseThrow();
+            assertEquals(2, fixture.inputSchema(firstInput));
+            assertEquals(2, fixture.inputSchema(secondInput));
+            assertEquals(2L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_input
+                    WHERE input_id IN (:one,:two)
+                      AND prior_evaluation_state='EVALUATED'
+                      AND prior_evaluation_outcome='MET'
+                    """).param("one", firstInput).param("two", secondInput)
+                    .query(Long.class).single());
+            assertEquals(1L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_input_mission_source
+                    WHERE input_id IN (:one,:two)
+                    """).param("one", firstInput).param("two", secondInput)
+                    .query(Long.class).single());
+        }
+    }
 
     @Test
     void freezeIsConcurrentOwnerScopedAndRetainsOnlyFrozenEvidence() throws Exception {
@@ -994,6 +1061,8 @@ class CoachingInputDatabaseTest {
             context.registerBean(CoachingWorkerProperties.class);
             context.registerBean(CoachingGenerationJobCreationService.class);
             context.registerBean(CoachingInputReconciler.class);
+            context.registerBean(MissionEvaluationRepository.class);
+            context.registerBean(MissionEvaluationService.class);
             context.registerBean(CoachingProposalDecisionRepository.class);
             context.registerBean(CoachingProposalDecisionService.class);
             context.registerBean(ReportOnlyMaintainRepository.class);
@@ -1112,6 +1181,53 @@ class CoachingInputDatabaseTest {
                     """).param("metres", metres).param("session", session).param("owner", owner)
                     .query(Long.class).single();
             return new Run(session, snapshot);
+        }
+
+        private Run boundRun(long owner, long metres, long missionId) {
+            Instant start = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            Instant terminalAt = start.plusSeconds(1_801);
+            long session = jdbc.sql("""
+                    INSERT INTO run_session (
+                        user_id, type, device_type, start_time, end_time,
+                        finish_payload_schema_version, finish_payload_sha256,
+                        reflection_wait_started_at, reflection_deadline_at,
+                        reflection_terminal_reason, reflection_terminal_at,
+                        coaching_generation_lane,
+                        coaching_selection_policy_version, coaching_selected_at,
+                        coaching_binding_contract_version,
+                        coaching_mission_at_start_id
+                    ) VALUES (
+                        :owner, 'NORMAL', 'PHONE', :start, :end, 1, :sha,
+                        :wait, :deadline, 'SKIPPED_BY_USER', :terminalAt,
+                        'COACHING_V1', 'RCV2-COACHING-ADMISSION-001', :start,
+                        'RCV2-COACHING-SESSION-BINDING-001', :mission
+                    ) RETURNING session_id
+                    """).param("owner", owner).param("start", offset(start))
+                    .param("end", offset(start.plusSeconds(1_800)))
+                    .param("sha", sha(owner, start)).param("wait", offset(start.plusSeconds(1_800)))
+                    .param("deadline", offset(start.plusSeconds(3_600)))
+                    .param("terminalAt", offset(terminalAt)).param("mission", missionId)
+                    .query(Long.class).single();
+            long snapshot = jdbc.sql("""
+                    INSERT INTO run_distance_analysis_snapshot (
+                        source_session_id, owner_user_id, source_run_type,
+                        source_device_type, source_finish_schema_version,
+                        source_finish_sha256, snapshot_contract_version, source,
+                        unit, status, reason, canonical_metres
+                    ) SELECT session_id, user_id, type, device_type,
+                             finish_payload_schema_version, finish_payload_sha256,
+                             'RCV2-DISTANCE-SNAPSHOT-001', 'ROUTE_DERIVED',
+                             'METRES', 'AVAILABLE', 'NONE', :metres
+                    FROM run_session WHERE session_id=:session
+                    RETURNING analysis_snapshot_id
+                    """).param("metres", metres).param("session", session)
+                    .query(Long.class).single();
+            return new Run(session, snapshot);
+        }
+
+        private int inputSchema(long inputId) {
+            return jdbc.sql("SELECT schema_version FROM ai_generation_input WHERE input_id=:input")
+                    .param("input", inputId).query(Integer.class).single();
         }
 
         private CoachingGenerationJobCreationService creation(int maxAttempts) {
@@ -1613,6 +1729,15 @@ class CoachingInputDatabaseTest {
             jdbc.sql("DROP TABLE IF EXISTS coaching_input_candidate").update();
             jdbc.sql("DROP TABLE IF EXISTS coaching_input_candidate_base").update();
             for (long user : users) {
+                long retainedEvaluationHistory = jdbc.sql("""
+                        SELECT count(*) FROM run_session
+                        WHERE user_id=:user
+                          AND coaching_binding_contract_version=
+                              'RCV2-COACHING-SESSION-BINDING-001'
+                        """).param("user", user).query(Long.class).single();
+                if (retainedEvaluationHistory > 0) {
+                    continue;
+                }
                 jdbc.sql("DELETE FROM run_coaching_result_seen WHERE owner_user_id = :user")
                         .param("user", user).update();
                 jdbc.sql("""

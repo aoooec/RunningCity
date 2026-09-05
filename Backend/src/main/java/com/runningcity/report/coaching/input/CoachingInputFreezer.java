@@ -52,6 +52,9 @@ public class CoachingInputFreezer {
         }
 
         RunCoachingInputV1 input = new RunCoachingInputV1(
+                source.bindingContractVersion() == null
+                        ? RunCoachingInputV1.LEGACY_SCHEMA_VERSION
+                        : RunCoachingInputV1.SCHEMA_VERSION,
                 source.ownerUserId(), source.sessionId(), source.sourceSetId(), source.runStartedAt(),
                 source.finishSchemaVersion(), source.finishSha256(), source.snapshotId(),
                 source.snapshotContractVersion(), source.distanceStatus(), source.distanceReason(),
@@ -61,7 +64,8 @@ public class CoachingInputFreezer {
                         source.reflectionUpdatedAt(), source.perceivedEffort(), source.satisfaction()
                 ),
                 anchor,
-                envelope
+                envelope,
+                source.priorEvaluation()
         );
         RunCoachingInputCanonicalizer.CanonicalInput canonical =
                 RunCoachingInputCanonicalizer.canonicalize(input);

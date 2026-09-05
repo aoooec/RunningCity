@@ -31,7 +31,8 @@ public record RunCoachingOutputV1(
     public enum EvidenceRef {
         CURRENT_DISTANCE_OUTCOME,
         TERMINAL_REFLECTION,
-        PRIOR_DISTANCE_ANCHOR
+        PRIOR_DISTANCE_ANCHOR,
+        PRIOR_MISSION_EVALUATION
     }
 
     public record Report(String text, List<EvidenceRef> evidenceRefs) {

@@ -31,9 +31,20 @@ public class CoachingInputRepository {
                        source_set.terminal_reflection_version_no,
                        source_set.terminal_reflection_updated_at,
                        source_set.readiness_contract_version,
-                       run.start_time,
+                       run.start_time, run.coaching_binding_contract_version,
                        snapshot.status, snapshot.reason, snapshot.canonical_metres,
-                       reflection.perceived_effort, reflection.satisfaction
+                       reflection.perceived_effort, reflection.satisfaction,
+                       evaluation.evaluation_id, evaluation.mission_id,
+                       evaluation.evaluator_version,
+                       evaluation.criteria_version AS evaluation_criteria_version,
+                       evaluation.criteria_sha256 AS evaluation_criteria_sha256,
+                       evaluation.metric AS evaluation_metric,
+                       evaluation.operator AS evaluation_operator,
+                       evaluation.unit AS evaluation_unit,
+                       evaluation.target_metres AS evaluation_target_metres,
+                       evaluation.outcome AS evaluation_outcome,
+                       evaluation.outcome_reason AS evaluation_reason,
+                       evaluation.completion_applied AS evaluation_completion_applied
                 FROM coaching_generation_source_set source_set
                 JOIN run_session run
                   ON run.session_id = source_set.session_id
@@ -61,6 +72,11 @@ public class CoachingInputRepository {
                  AND reflection.session_id = source_set.session_id
                  AND reflection.version_no = source_set.terminal_reflection_version_no
                  AND reflection.updated_at = source_set.terminal_reflection_updated_at
+                LEFT JOIN run_coaching_mission_evaluation evaluation
+                  ON evaluation.session_id=run.session_id
+                 AND evaluation.owner_user_id=run.user_id
+                 AND evaluation.mission_id=run.coaching_mission_at_start_id
+                 AND evaluation.evaluator_version='RCV2-MISSION-EVALUATOR-001'
                 WHERE source_set.source_set_id = :sourceSetId
                   AND source_set.readiness_contract_version = :readinessContract
                   AND run.start_time IS NOT NULL
@@ -220,9 +236,17 @@ public class CoachingInputRepository {
                     envelope_decision_kind, envelope_direction, envelope_metric,
                     envelope_unit, envelope_operator, envelope_target_grid_metres,
                     envelope_lower_bound_metres, envelope_upper_bound_metres,
-                    envelope_no_proposal_reason, profile_goal_state
+                    envelope_no_proposal_reason, profile_goal_state,
+                    prior_evaluation_state, prior_evaluation_id,
+                    prior_evaluation_mission_id, prior_evaluator_version,
+                    prior_evaluation_criteria_version,
+                    prior_evaluation_criteria_sha256, prior_evaluation_metric,
+                    prior_evaluation_operator, prior_evaluation_unit,
+                    prior_evaluation_target_metres, prior_evaluation_outcome,
+                    prior_evaluation_reason,
+                    prior_evaluation_completion_applied
                 ) VALUES (
-                    :ownerUserId, :sessionId, 'RUN_COACHING_V1', 1,
+                    :ownerUserId, :sessionId, 'RUN_COACHING_V1', :schemaVersion,
                     CAST(:canonicalText AS jsonb), :sha, :canonicalText,
                     :sourceSetId, :runStartedAt, :finishSchemaVersion, :finishSha,
                     :snapshotId, :snapshotContract, :distanceStatus, :distanceReason,
@@ -233,11 +257,18 @@ public class CoachingInputRepository {
                     :anchorSnapshotContract, :anchorMetres, :envelopePolicyVersion,
                     :envelopeDecisionKind, :envelopeDirection, :envelopeMetric,
                     :envelopeUnit, :envelopeOperator, :envelopeTargetGrid,
-                    :envelopeLower, :envelopeUpper, :envelopeReason, :profileGoalState
+                    :envelopeLower, :envelopeUpper, :envelopeReason, :profileGoalState,
+                    :evaluationState, :evaluationId, :evaluationMissionId,
+                    :evaluatorVersion, :evaluationCriteriaVersion,
+                    :evaluationCriteriaSha, :evaluationMetric,
+                    :evaluationOperator, :evaluationUnit, :evaluationTarget,
+                    :evaluationOutcome, :evaluationReason,
+                    :evaluationCompletionApplied
                 ) ON CONFLICT (session_id, input_kind) DO NOTHING
                 RETURNING input_id
                 """)
                 .param("ownerUserId", input.ownerUserId())
+                .param("schemaVersion", input.schemaVersion())
                 .param("sessionId", input.sourceSessionId())
                 .param("canonicalText", canonical.text())
                 .param("sha", canonical.sha256())
@@ -277,35 +308,53 @@ public class CoachingInputRepository {
                 .param("envelopeReason", input.envelope().noProposalReason() == null
                         ? null : input.envelope().noProposalReason().name())
                 .param("profileGoalState", RunCoachingInputV1.PROFILE_GOAL_STATE)
+                .param("evaluationState", input.priorEvaluation().state().name())
+                .param("evaluationId", input.priorEvaluation().evaluationId())
+                .param("evaluationMissionId", input.priorEvaluation().missionId())
+                .param("evaluatorVersion", input.priorEvaluation().evaluatorVersion())
+                .param("evaluationCriteriaVersion", input.priorEvaluation().criteriaVersion())
+                .param("evaluationCriteriaSha", input.priorEvaluation().criteriaSha256())
+                .param("evaluationMetric", input.priorEvaluation().metric())
+                .param("evaluationOperator", input.priorEvaluation().operator())
+                .param("evaluationUnit", input.priorEvaluation().unit())
+                .param("evaluationTarget", input.priorEvaluation().targetMetres())
+                .param("evaluationOutcome", input.priorEvaluation().outcome())
+                .param("evaluationReason", input.priorEvaluation().reason())
+                .param("evaluationCompletionApplied", input.priorEvaluation().completionApplied())
                 .query(Long.class)
                 .optional();
         if (inserted.isPresent()) {
             long inputId = inserted.orElseThrow();
             freezeMissionSource(inputId, input.ownerUserId(), input.sourceSessionId(),
-                    input.runStartedAt());
+                    input.schemaVersion(), input.runStartedAt());
             return inputId;
         }
         ExistingInput existing = jdbc.sql("""
-                SELECT input_id, canonical_payload_text, canonical_sha256,
+                SELECT input_id, schema_version, canonical_payload_text, canonical_sha256,
                        current_source_set_id, prior_anchor_distance_snapshot_id,
-                       prior_anchor_distance_metres
+                       prior_anchor_distance_metres, prior_evaluation_id
                 FROM ai_generation_input
                 WHERE session_id = :sessionId AND input_kind = 'RUN_COACHING_V1'
                 """)
                 .param("sessionId", input.sourceSessionId())
                 .query((rs, row) -> new ExistingInput(
-                        rs.getLong("input_id"), rs.getString("canonical_payload_text"),
+                        rs.getLong("input_id"), rs.getInt("schema_version"),
+                        rs.getString("canonical_payload_text"),
                         rs.getString("canonical_sha256"), rs.getLong("current_source_set_id"),
                         rs.getObject("prior_anchor_distance_snapshot_id", Long.class),
-                        rs.getObject("prior_anchor_distance_metres", Long.class)
+                        rs.getObject("prior_anchor_distance_metres", Long.class),
+                        rs.getObject("prior_evaluation_id", Long.class)
                 ))
                 .optional()
                 .orElseThrow(() -> new CoachingInputFreezeException("conflict row not visible"));
-        if (!canonical.text().equals(existing.canonicalText())
+        if (input.schemaVersion() != existing.schemaVersion()
+                || !canonical.text().equals(existing.canonicalText())
                 || !canonical.sha256().equals(existing.sha256())
                 || input.sourceSetId() != existing.sourceSetId()
                 || !java.util.Objects.equals(input.anchor().distanceSnapshotId(), existing.anchorSnapshotId())
-                || !java.util.Objects.equals(input.anchor().distanceMetres(), existing.anchorMetres())) {
+                || !java.util.Objects.equals(input.anchor().distanceMetres(), existing.anchorMetres())
+                || !java.util.Objects.equals(input.priorEvaluation().evaluationId(),
+                    existing.evaluationId())) {
             throw new CoachingInputFreezeException("immutable coaching input conflict");
         }
         return existing.inputId();
@@ -315,25 +364,34 @@ public class CoachingInputRepository {
             long inputId,
             long ownerUserId,
             long sessionId,
+            int schemaVersion,
             Instant runStartedAt
     ) {
+        if (schemaVersion == RunCoachingInputV1.LEGACY_SCHEMA_VERSION) {
+            freezeLegacyMissionSource(inputId, ownerUserId, sessionId, runStartedAt);
+            return;
+        }
         jdbc.sql("""
                 WITH eligible AS (
                     SELECT mission.mission_id, mission.status,
                            mission.criteria_version, mission.criteria_sha256,
                            mission.metric, mission.operator, mission.unit,
                            mission.target_metres
-                    FROM run_coaching_mission mission
-                    WHERE mission.owner_user_id = :ownerUserId
+                    FROM run_coaching_mission_evaluation evaluation
+                    JOIN run_coaching_mission mission
+                      ON mission.mission_id=evaluation.mission_id
+                     AND mission.owner_user_id=evaluation.owner_user_id
+                    WHERE evaluation.owner_user_id=:ownerUserId
+                      AND evaluation.session_id=:sessionId
+                      AND evaluation.evaluator_version='RCV2-MISSION-EVALUATOR-001'
                       AND (
-                          (mission.status = 'COMPLETED'
-                           AND mission.completed_by_session_id = :sessionId)
-                          OR
-                          (mission.status = 'ACTIVE'
-                           AND mission.activated_at <= :runStartedAt)
+                        mission.status='ACTIVE'
+                        OR (
+                          mission.status='COMPLETED'
+                          AND evaluation.completion_applied
+                          AND mission.completed_by_session_id=:sessionId
+                        )
                       )
-                    ORDER BY (mission.completed_by_session_id = :sessionId) DESC,
-                             mission.activated_at DESC, mission.mission_id DESC
                     LIMIT 1
                 )
                 INSERT INTO run_coaching_input_mission_source (
@@ -351,14 +409,50 @@ public class CoachingInputRepository {
                 .param("inputId", inputId)
                 .param("ownerUserId", ownerUserId)
                 .param("sessionId", sessionId)
-                .param("runStartedAt", offset(runStartedAt))
                 .update();
+    }
+
+    private void freezeLegacyMissionSource(
+            long inputId, long ownerUserId, long sessionId, Instant runStartedAt
+    ) {
+        jdbc.sql("""
+                WITH eligible AS (
+                    SELECT mission.mission_id, mission.status,
+                           mission.criteria_version, mission.criteria_sha256,
+                           mission.metric, mission.operator, mission.unit,
+                           mission.target_metres
+                    FROM run_coaching_mission mission
+                    WHERE mission.owner_user_id=:ownerUserId
+                      AND (
+                        (mission.status='COMPLETED'
+                         AND mission.completed_by_session_id=:sessionId)
+                        OR (mission.status='ACTIVE'
+                            AND mission.activated_at <= :runStartedAt)
+                      )
+                    ORDER BY (mission.completed_by_session_id=:sessionId) DESC,
+                             mission.activated_at DESC, mission.mission_id DESC
+                    LIMIT 1
+                )
+                INSERT INTO run_coaching_input_mission_source (
+                    input_id, owner_user_id, session_id, source_mission_id,
+                    source_status, criteria_version, criteria_sha256,
+                    metric, operator, unit, target_metres
+                )
+                SELECT :inputId, :ownerUserId, :sessionId, eligible.mission_id,
+                       eligible.status, eligible.criteria_version,
+                       eligible.criteria_sha256, eligible.metric,
+                       eligible.operator, eligible.unit, eligible.target_metres
+                FROM eligible ON CONFLICT (input_id) DO NOTHING
+                """).param("inputId", inputId).param("ownerUserId", ownerUserId)
+                .param("sessionId", sessionId)
+                .param("runStartedAt", offset(runStartedAt)).update();
     }
 
     private CurrentSource mapCurrentSource(ResultSet rs, int rowNumber) throws SQLException {
         return new CurrentSource(
                 rs.getLong("source_set_id"), rs.getLong("owner_user_id"), rs.getLong("session_id"),
                 rs.getObject("start_time", OffsetDateTime.class).toInstant(),
+                rs.getString("coaching_binding_contract_version"),
                 rs.getShort("source_finish_schema_version"), rs.getString("source_finish_sha256"),
                 rs.getLong("distance_snapshot_id"), rs.getString("distance_snapshot_contract_version"),
                 RunCoachingInputV1.DistanceStatus.valueOf(rs.getString("status")),
@@ -367,7 +461,8 @@ public class CoachingInputRepository {
                 rs.getObject("reflection_terminal_at", OffsetDateTime.class).toInstant(),
                 rs.getObject("terminal_reflection_version_no", Integer.class),
                 instant(rs, "terminal_reflection_updated_at"),
-                rs.getObject("perceived_effort", Integer.class), rs.getObject("satisfaction", Integer.class)
+                rs.getObject("perceived_effort", Integer.class), rs.getObject("satisfaction", Integer.class),
+                priorEvaluation(rs)
         );
     }
 
@@ -390,7 +485,8 @@ public class CoachingInputRepository {
     }
 
     public record CurrentSource(long sourceSetId, long ownerUserId, long sessionId,
-                                Instant runStartedAt, short finishSchemaVersion,
+                                Instant runStartedAt, String bindingContractVersion,
+                                short finishSchemaVersion,
                                 String finishSha256, long snapshotId,
                                 String snapshotContractVersion,
                                 RunCoachingInputV1.DistanceStatus distanceStatus,
@@ -398,7 +494,8 @@ public class CoachingInputRepository {
                                 String readinessContractVersion, String terminalReason,
                                 Instant terminalAt, Integer reflectionVersionNo,
                                 Instant reflectionUpdatedAt, Integer perceivedEffort,
-                                Integer satisfaction) {
+                                Integer satisfaction,
+                                RunCoachingInputV1.PriorEvaluation priorEvaluation) {
     }
 
     public record AnchorSource(long sessionId, Instant runStartedAt, short finishSchemaVersion,
@@ -412,7 +509,25 @@ public class CoachingInputRepository {
         static AnchorResolution selected(AnchorSource source) { return new AnchorResolution(true, source); }
     }
 
-    private record ExistingInput(long inputId, String canonicalText, String sha256,
-                                 long sourceSetId, Long anchorSnapshotId, Long anchorMetres) {
+    private RunCoachingInputV1.PriorEvaluation priorEvaluation(ResultSet rs)
+            throws SQLException {
+        Long evaluationId = rs.getObject("evaluation_id", Long.class);
+        if (evaluationId == null) return RunCoachingInputV1.PriorEvaluation.notApplicable();
+        return new RunCoachingInputV1.PriorEvaluation(
+                RunCoachingInputV1.PriorEvaluation.State.EVALUATED,
+                evaluationId, rs.getLong("mission_id"), rs.getString("evaluator_version"),
+                rs.getString("evaluation_criteria_version"),
+                rs.getString("evaluation_criteria_sha256"),
+                rs.getString("evaluation_metric"), rs.getString("evaluation_operator"),
+                rs.getString("evaluation_unit"), rs.getLong("evaluation_target_metres"),
+                rs.getString("evaluation_outcome"), rs.getString("evaluation_reason"),
+                rs.getBoolean("evaluation_completion_applied")
+        );
+    }
+
+    private record ExistingInput(long inputId, int schemaVersion,
+                                 String canonicalText, String sha256,
+                                 long sourceSetId, Long anchorSnapshotId,
+                                 Long anchorMetres, Long evaluationId) {
     }
 }

@@ -22,7 +22,7 @@ public final class CoachingOutputDomainValidator {
         DistanceEnvelopeResult envelope = input.envelope();
         RunCoachingOutputV1.Report report = new RunCoachingOutputV1.Report(
                 normalizeText(candidate.report().text(), REPORT_TEXT_MAX_CODE_POINTS),
-                validateEvidence(candidate.report().evidenceRefs(), input.anchor())
+                validateEvidence(candidate.report().evidenceRefs(), input)
         );
 
         if (envelope.decisionKind() == DistanceEnvelopeResult.DecisionKind.REPORT_ONLY) {
@@ -50,7 +50,7 @@ public final class CoachingOutputDomainValidator {
             throw failure(ErrorCode.VALIDATION_OUTPUT_BRANCH);
         }
         RunCoachingOutputV1.Proposal proposal = validateProposal(
-                candidate.proposal(), input.anchor(), envelope
+                candidate.proposal(), input, envelope
         );
         return new ValidatedCoachingOutputV1(
                 new RunCoachingOutputV1(
@@ -66,7 +66,7 @@ public final class CoachingOutputDomainValidator {
 
     private RunCoachingOutputV1.Proposal validateProposal(
             RunCoachingOutputV1.Proposal proposal,
-            RunCoachingInputV1.Anchor anchor,
+            RunCoachingInputV1 input,
             DistanceEnvelopeResult envelope
     ) {
         if (!"DISTANCE".equals(proposal.metric())
@@ -86,13 +86,13 @@ public final class CoachingOutputDomainValidator {
         return new RunCoachingOutputV1.Proposal(
                 proposal.metric(), proposal.operator(), proposal.unit(), target,
                 normalizeText(proposal.reason(), PROPOSAL_REASON_MAX_CODE_POINTS),
-                validateEvidence(proposal.evidenceRefs(), anchor)
+                validateEvidence(proposal.evidenceRefs(), input)
         );
     }
 
     private List<RunCoachingOutputV1.EvidenceRef> validateEvidence(
             List<RunCoachingOutputV1.EvidenceRef> evidence,
-            RunCoachingInputV1.Anchor anchor
+            RunCoachingInputV1 input
     ) {
         if (evidence == null || evidence.size() < 1 || evidence.size() > 3) {
             throw failure(ErrorCode.VALIDATION_OUTPUT_EVIDENCE);
@@ -105,7 +105,12 @@ public final class CoachingOutputDomainValidator {
                 throw failure(ErrorCode.VALIDATION_OUTPUT_EVIDENCE);
             }
             if (reference == RunCoachingOutputV1.EvidenceRef.PRIOR_DISTANCE_ANCHOR
-                    && anchor.state() != RunCoachingInputV1.Anchor.State.SELECTED) {
+                    && input.anchor().state() != RunCoachingInputV1.Anchor.State.SELECTED) {
+                throw failure(ErrorCode.VALIDATION_OUTPUT_EVIDENCE);
+            }
+            if (reference == RunCoachingOutputV1.EvidenceRef.PRIOR_MISSION_EVALUATION
+                    && input.priorEvaluation().state()
+                    != RunCoachingInputV1.PriorEvaluation.State.EVALUATED) {
                 throw failure(ErrorCode.VALIDATION_OUTPUT_EVIDENCE);
             }
         }

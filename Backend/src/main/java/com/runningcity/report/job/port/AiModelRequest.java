@@ -11,7 +11,10 @@ public record AiModelRequest(
         if (!"V1_REPORT_COMPAT".equals(inputKind) && !"RUN_COACHING_V1".equals(inputKind)) {
             throw new IllegalArgumentException("unsupported input kind");
         }
-        if (schemaVersion != 1 || canonicalSha256 == null
+        boolean validVersion = "V1_REPORT_COMPAT".equals(inputKind)
+                ? schemaVersion == 1
+                : schemaVersion == 1 || schemaVersion == 2;
+        if (!validVersion || canonicalSha256 == null
                 || !canonicalSha256.matches("[0-9a-f]{64}")) {
             throw new IllegalArgumentException("invalid immutable input trace");
         }

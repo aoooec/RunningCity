@@ -41,6 +41,7 @@ public final class RunCoachingInputCanonicalizer {
                 "\"source_set_id\":" + input.sourceSetId() + "}," +
                 envelopeJson(envelope) + "," +
                 "\"input_kind\":\"" + RunCoachingInputV1.INPUT_KIND + "\"," +
+                priorEvaluationJson(input) +
                 "\"profile_goal\":\"" + RunCoachingInputV1.PROFILE_GOAL_STATE + "\"," +
                 "\"reflection\":{" +
                 "\"perceived_effort\":" + nullableInteger(reflection.perceivedEffort()) + "," +
@@ -48,8 +49,29 @@ public final class RunCoachingInputCanonicalizer {
                 "\"terminal_reason\":\"" + reflection.terminalReason() + "\"," +
                 "\"updated_at_epoch_micros\":" + nullableInstant(reflection.updatedAt()) + "," +
                 "\"version_no\":" + nullableInteger(reflection.versionNo()) + "}," +
-                "\"schema_version\":" + RunCoachingInputV1.SCHEMA_VERSION + "}";
+                "\"schema_version\":" + input.schemaVersion() + "}";
         return new CanonicalInput(json, sha256(json.getBytes(StandardCharsets.UTF_8)));
+    }
+
+    private static String priorEvaluationJson(RunCoachingInputV1 input) {
+        if (input.schemaVersion() == RunCoachingInputV1.LEGACY_SCHEMA_VERSION) {
+            return "";
+        }
+        RunCoachingInputV1.PriorEvaluation value = input.priorEvaluation();
+        return "\"prior_evaluation\":{" +
+                "\"completion_applied\":" + nullableBoolean(value.completionApplied()) + "," +
+                "\"criteria_sha256\":" + nullableString(value.criteriaSha256()) + "," +
+                "\"criteria_version\":" + nullableString(value.criteriaVersion()) + "," +
+                "\"evaluation_id\":" + nullableLong(value.evaluationId()) + "," +
+                "\"evaluator_version\":" + nullableString(value.evaluatorVersion()) + "," +
+                "\"metric\":" + nullableString(value.metric()) + "," +
+                "\"mission_id\":" + nullableLong(value.missionId()) + "," +
+                "\"operator\":" + nullableString(value.operator()) + "," +
+                "\"outcome\":" + nullableString(value.outcome()) + "," +
+                "\"reason\":" + nullableString(value.reason()) + "," +
+                "\"state\":\"" + value.state() + "\"," +
+                "\"target_metres\":" + nullableLong(value.targetMetres()) + "," +
+                "\"unit\":" + nullableString(value.unit()) + "},";
     }
 
     private static String envelopeJson(DistanceEnvelopeResult result) {
@@ -81,6 +103,7 @@ public final class RunCoachingInputCanonicalizer {
     private static String nullableLong(Long value) { return value == null ? "null" : value.toString(); }
     private static String nullableInteger(Integer value) { return value == null ? "null" : value.toString(); }
     private static String nullableShort(Short value) { return value == null ? "null" : value.toString(); }
+    private static String nullableBoolean(Boolean value) { return value == null ? "null" : value.toString(); }
     private static String nullableString(String value) { return value == null ? "null" : "\"" + value + "\""; }
     private static String nullableEnum(Enum<?> value) { return value == null ? "null" : "\"" + value + "\""; }
 

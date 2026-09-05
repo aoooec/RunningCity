@@ -226,6 +226,8 @@ def main() -> int:
             "--tests",
             "com.runningcity.report.coaching.input.CoachingInputDatabaseTest",
             "--tests",
+            "com.runningcity.report.coaching.session.CoachingActiveSessionDatabaseTest",
+            "--tests",
             "com.runningcity.report.coaching.activation.CoachingActivationDatabaseTest",
         ], env=test_env)
         if "BUILD SUCCESSFUL" not in output:

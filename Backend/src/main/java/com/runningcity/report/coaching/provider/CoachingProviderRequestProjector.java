@@ -20,8 +20,10 @@ public final class CoachingProviderRequestProjector {
         String json = projectionJson(input);
         byte[] bytes = (INSTRUCTION + "\n" + json).getBytes(StandardCharsets.UTF_8);
         return new CoachingProviderRequestV1(
-                CoachingProviderRequestV1.PROMPT_VERSION,
-                CoachingProviderRequestV1.SCHEMA_VERSION,
+                input.schemaVersion() == RunCoachingInputV1.SCHEMA_VERSION
+                        ? CoachingProviderRequestV1.PROMPT_VERSION_2
+                        : CoachingProviderRequestV1.PROMPT_VERSION,
+                Integer.toString(input.schemaVersion()),
                 bytes,
                 sha256(bytes)
         );
@@ -31,7 +33,7 @@ public final class CoachingProviderRequestProjector {
         List<RunCoachingOutputV1.EvidenceRef> evidence = availableEvidence(input);
         StringBuilder json = new StringBuilder("{");
         append(json, "request_kind", CoachingProviderRequestV1.REQUEST_KIND).append(',');
-        append(json, "schema_version", 1).append(',');
+        append(json, "schema_version", input.schemaVersion()).append(',');
         append(json, "language", "ko-KR").append(',');
         append(json, "branch", input.envelope().decisionKind() == com.runningcity.report.coaching.envelope.DistanceEnvelopeResult.DecisionKind.ENVELOPE ? "PROPOSAL" : "REPORT_ONLY").append(',');
         json.append("\"current_distance\":{");
@@ -50,6 +52,14 @@ public final class CoachingProviderRequestProjector {
             json.append(input.anchor().distanceMetres());
         } else {
             json.append("null");
+        }
+        if (input.schemaVersion() == RunCoachingInputV1.SCHEMA_VERSION) {
+            json.append(",\"prior_evaluation\":{");
+            append(json, "state", input.priorEvaluation().state().name()).append(',');
+            append(json, "outcome", input.priorEvaluation().outcome()).append(',');
+            append(json, "reason", input.priorEvaluation().reason()).append(',');
+            append(json, "target_metres", input.priorEvaluation().targetMetres());
+            json.append('}');
         }
         json.append(",\"envelope\":{");
         append(json, "direction", input.envelope().direction().name()).append(',');
@@ -71,6 +81,10 @@ public final class CoachingProviderRequestProjector {
         values.add(RunCoachingOutputV1.EvidenceRef.TERMINAL_REFLECTION);
         if (input.anchor().state() == RunCoachingInputV1.Anchor.State.SELECTED) {
             values.add(RunCoachingOutputV1.EvidenceRef.PRIOR_DISTANCE_ANCHOR);
+        }
+        if (input.priorEvaluation().state()
+                == RunCoachingInputV1.PriorEvaluation.State.EVALUATED) {
+            values.add(RunCoachingOutputV1.EvidenceRef.PRIOR_MISSION_EVALUATION);
         }
         return List.copyOf(values);
     }
