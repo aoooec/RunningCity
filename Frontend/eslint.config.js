@@ -7,26 +7,34 @@ import a11y from "eslint-plugin-jsx-a11y";
 import prettier from "eslint-config-prettier";
 import { defineConfig } from "eslint/config";
 
+const typedFiles = ["**/*.{ts,tsx}"];
+
 export default defineConfig([
   { ignores: ["dist", "build", "coverage", "node_modules"] },
 
   js.configs.recommended,
 
   // 타입체킹 기반 룰
-  ...tseslint.configs.recommendedTypeChecked,
-  ...tseslint.configs.stylisticTypeChecked,
+  ...tseslint.configs.recommendedTypeChecked.map((config) => ({
+    ...config,
+    files: typedFiles,
+  })),
+  ...tseslint.configs.stylisticTypeChecked.map((config) => ({
+    ...config,
+    files: typedFiles,
+  })),
 
   reactHooks.configs["recommended-latest"],
   reactRefresh.configs.vite,
   a11y.flatConfigs.recommended,
 
   {
-    files: ["**/*.{ts,tsx}"],
+    files: typedFiles,
     languageOptions: {
       ecmaVersion: 2022,
       sourceType: "module",
       parserOptions: {
-        project: true, // 자동으로 가까운 tsconfig 탐색
+        projectService: true,
         tsconfigRootDir: import.meta.dirname,
       },
       globals: globals.browser,

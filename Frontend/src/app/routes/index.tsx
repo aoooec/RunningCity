@@ -30,7 +30,7 @@ export function AppRoutes() {
 
   return (
     <>
-      <Routes location={background || location}>
+      <Routes location={background ?? location}>
         {/* 로그인이 필요한 메인 레이아웃 구역 */}
         <Route element={<RequireAuth><MainLayout /></RequireAuth>}>
         {/* <Route element={<MainLayout />}> */}

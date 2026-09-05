@@ -5,14 +5,14 @@ import { apiGet, apiPost } from "@/shared/api/http";
 import type { ApiResponse } from "@/shared/api/types";
 import type { ExperienceMode, PhoneFinishPayload } from "../model/types";
 
-export type CreateRunSessionResponse = {
+export interface CreateRunSessionResponse {
   sessionId: number;
   experienceMode: ExperienceMode;
-};
+}
 
-export type CurrentCoachingSession = {
+export interface CurrentCoachingSession {
   session: { sessionId: number; openedAt: string } | null;
-};
+}
 
 function currentUserId(): number {
   const userId = useAuthStore.getState().user?.userId;

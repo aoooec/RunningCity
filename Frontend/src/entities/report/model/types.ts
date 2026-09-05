@@ -1,13 +1,13 @@
 // src/entities/report/model/types.ts
-export type ApiResponse<T> = {
+export interface ApiResponse<T> {
   status: number;
   code: string;
   message: string;
   data: T;
-  error: unknown | null;
-};
+  error: unknown;
+}
 
-export type ReportDetail = {
+export interface ReportDetail {
   type: "NORMAL" | "ENTRY";
   summary: {
     totalSteps: number | null;
@@ -35,24 +35,24 @@ export type ReportDetail = {
       | "MISSION_REMAINS_ACTIVE"
       | null;
   } | null;
-};
+}
 
-export type ReportListItem = {
+export interface ReportListItem {
   sessionId: number;
   startTime: string; // ISO
-  type: "NORMAL" | "ENTRY" | string;
+  type: string;
   totalDistance: number; // 백엔드 스펙에 맞춰 단위 고정
   duration: number;
   avgPace: number;
-};
+}
 
-export type ReportMonthPayload = {
+export interface ReportMonthPayload {
   content: ReportListItem[];
   MonthtotalDistance: number;
   totalAvgPace: number;
   totalSession: number;
-};
+}
 
-export type AiReport = {
+export interface AiReport {
   content: string;
-};
+}

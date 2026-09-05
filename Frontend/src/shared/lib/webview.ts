@@ -14,7 +14,7 @@ export type AndroidRunningMessage =
     }
   | { type: "RUNNING_TERMINAL_RESULT"; sessionId: number; payload: PhoneFinishPayload }
   | { type: "RUNNING_TERMINAL_ERROR"; sessionId: number; message: string }
-  | { type: "WORKOUT_RESULT"; data: any }
+  | { type: "WORKOUT_RESULT"; data: unknown }
   | { type: "HEART_RATE_MEASURED"; heartRate: number }
   | { type: "HEART_RATE_ERROR"; message: string; heartRate?: number }
   | { type: "WATCH_PAIRED" }
@@ -91,8 +91,8 @@ interface AndroidInterface {
 declare global {
   interface Window {
     Android?: AndroidInterface;
-    onAndroidMessage?: (data: any) => void;
-    _androidListeners?: Set<(data: any) => void>;
+    onAndroidMessage?: (data: AndroidRunningMessage) => void;
+    _androidListeners?: Set<(data: AndroidRunningMessage) => void>;
   }
 }
 
@@ -182,7 +182,18 @@ export const AndroidBridge = {
     if (this.isAndroid()) {
       const data = window.Android!.getGPSData();
       try {
-        return JSON.parse(data);
+        const parsed: unknown = JSON.parse(data) as unknown;
+        if (
+          typeof parsed === "object" &&
+          parsed != null &&
+          "lat" in parsed &&
+          "lng" in parsed &&
+          typeof parsed.lat === "number" &&
+          typeof parsed.lng === "number"
+        ) {
+          return { lat: parsed.lat, lng: parsed.lng };
+        }
+        return null;
       } catch {
         return null;
       }
@@ -258,7 +269,7 @@ export const AndroidBridge = {
   /**
    * 진동
    */
-  vibrate(duration: number = 100): void {
+  vibrate(duration = 100): void {
     if (this.isAndroid()) {
       window.Android!.vibrate(duration);
     } else {
@@ -283,7 +294,7 @@ export function initializeAndroidListener(callback: (data: AndroidRunningMessage
     window._androidListeners = new Set();
     
     // 전역 핸들러 설정 (처음 한 번만)
-    window.onAndroidMessage = (data: any) => {
+    window.onAndroidMessage = (data) => {
       console.log("📩 Received from Android:", data);
       // 등록된 모든 리스너에게 브로드캐스트
       window._androidListeners?.forEach((listener) => {
@@ -305,6 +316,6 @@ export function initializeAndroidListener(callback: (data: AndroidRunningMessage
   // cleanup 함수 반환 (useEffect의 return에서 사용)
   return () => {
     window._androidListeners?.delete(callback);
-    console.log(`🧹 리스너 제거 (남은 개수: ${window._androidListeners?.size || 0}개)`);
+    console.log(`🧹 리스너 제거 (남은 개수: ${window._androidListeners?.size ?? 0}개)`);
   };
 }

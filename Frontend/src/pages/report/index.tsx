@@ -6,12 +6,12 @@ import { useAuthStore } from "@/features/auth/model/useAuthStore";
 import { FullPageLoader } from "@/shared/ui/Loader";
 import { apiGet } from "@/shared/api";
 
-type CalendarDay = {
+interface CalendarDay {
   day: number;
   hasRecord: boolean;
-};
+}
 
-type RecordItem = {
+interface RecordItem {
   sessionId: number;
   date: string;
   distanceKm: number;
@@ -20,9 +20,9 @@ type RecordItem = {
   runningType: string;
   startTime: string;
   completionClassification: "RUN_COMPLETED" | "COACHING_MISSION_COMPLETED";
-};
+}
 
-type MonthlyResponse = {
+interface MonthlyResponse {
   year: number;
   month: number;
   monthSummary: {
@@ -32,7 +32,7 @@ type MonthlyResponse = {
   };
   calendarDays: CalendarDay[];
   records: RecordItem[];
-};
+}
 
 export default function RecordListPage() {
   const userId = useAuthStore((s) => s.user?.userId);
@@ -270,7 +270,7 @@ const formatTimeHHMM = (isoString: string) => {
                         className="border-primary/50 bg-custom-black text-button text-custom-white hover:border-primary hover:bg-primary/10 rounded-lg border px-4 py-1.5 whitespace-nowrap transition-all"
                         onClick={() => {
                           if (!userId) return;
-                          navigate(`/report/${r.sessionId}?userId=${userId}`);
+                          void navigate(`/report/${r.sessionId}?userId=${userId}`);
                         }}
                       >
                         상세

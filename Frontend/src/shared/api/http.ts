@@ -34,7 +34,7 @@ function toURL(path: string): string {
 }
 
 function isJson(res: Response) {
-  const ct = res.headers.get("content-type") || "";
+  const ct = res.headers.get("content-type") ?? "";
   return ct.includes("application/json");
 }
 
@@ -55,12 +55,14 @@ export async function apiGet<T>(path: string): Promise<T> {
   if (!res.ok) {
     clearUnauthorizedSession(res.status);
     // 에러 응답 본문 파싱
-    let errorData;
+    let errorData: unknown;
     if (hasBody(res) && isJson(res)) {
-      errorData = await res.json();
+      errorData = await res.json() as unknown;
     }
 
-    const error: any = new Error(`GET ${path} -> ${res.status}`);
+    const error = new Error(`GET ${path} -> ${res.status}`) as Error & {
+      response: { status: number; data: unknown };
+    };
     error.response = {
       status: res.status,
       data: errorData,
@@ -94,7 +96,7 @@ export async function apiPost<T = void, B = unknown>(
   };
 
   if (body !== undefined) {
-    (headers as Record<string, string>)["Content-Type"] = "application/json";
+    headers["Content-Type"] = "application/json";
     (init as RequestInit & { body: BodyInit }).body = JSON.stringify(body);
   }
 
@@ -103,12 +105,14 @@ export async function apiPost<T = void, B = unknown>(
   if (!res.ok) {
     clearUnauthorizedSession(res.status);
     // 에러 응답 본문 파싱
-    let errorData;
+    let errorData: unknown;
     if (hasBody(res) && isJson(res)) {
-      errorData = await res.json();
+      errorData = await res.json() as unknown;
     }
 
-    const error: any = new Error(`${method} ${path} -> ${res.status}`);
+    const error = new Error(`${method} ${path} -> ${res.status}`) as Error & {
+      response: { status: number; data: unknown };
+    };
     error.response = {
       status: res.status,
       data: errorData,

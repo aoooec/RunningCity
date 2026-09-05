@@ -12,7 +12,7 @@ export type RunningState = 'IDLE' | 'RUNNING' | 'PAUSED' | 'STOPPED';
 
 export type ExperienceMode = "LEGACY" | "COACHING_V1";
 
-export type PhoneFinishPayload = {
+export interface PhoneFinishPayload {
   clientSecretKey: string;
   startTime: number;
   endTime: number;
@@ -26,17 +26,17 @@ export type PhoneFinishPayload = {
     avgPace: number;
     elevation: number;
   };
-  cadenceRecords: Array<{ seq: number; cadence: number; createdAt: number }>;
-  heartRateRecords: Array<{ seq: number; heartRate: number; createdAt: number }>;
-  gpsPoints: Array<{
+  cadenceRecords: { seq: number; cadence: number; createdAt: number }[];
+  heartRateRecords: { seq: number; heartRate: number; createdAt: number }[];
+  gpsPoints: {
     seq: number;
     latitude: number;
     longitude: number;
     altitude: number;
     speed: number;
     createdAt: number;
-  }>;
-};
+  }[];
+}
 
 export interface RunningSession {
   sessionId: number;

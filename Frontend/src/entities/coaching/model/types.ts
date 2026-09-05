@@ -1,6 +1,6 @@
 export type ReflectionState = "WAITING" | "SUBMITTED" | "SKIPPED_BY_USER" | "TIMED_OUT";
 
-export type Reflection = {
+export interface Reflection {
   sessionId: number;
   state: ReflectionState;
   waitStartedAt: string;
@@ -14,7 +14,7 @@ export type Reflection = {
     submittedAt: string;
     updatedAt: string;
   } | null;
-};
+}
 
 export type CoachingJobState =
   | "WAITING_FOR_INPUTS"
@@ -24,13 +24,13 @@ export type CoachingJobState =
   | "FAILED_RETRYABLE"
   | "FAILED_FINAL";
 
-export type CoachingStatus = {
+export interface CoachingStatus {
   status: CoachingJobState;
   retryAllowed: boolean;
   retryAvailableAt: string | null;
-};
+}
 
-export type CoachingResult = {
+export interface CoachingResult {
   sessionId: number;
   resultKind: "PROPOSAL" | "REPORT_ONLY";
   report: { text: string; evidenceRefs: string[] };
@@ -55,9 +55,9 @@ export type CoachingResult = {
   expectedActiveMissionId: number | null;
   seen: boolean;
   createdAt: string;
-};
+}
 
-export type ActiveMission = {
+export interface ActiveMission {
   activeMission: {
     missionId: number;
     metric: string;
@@ -67,4 +67,4 @@ export type ActiveMission = {
     status: string;
     activatedAt: string;
   } | null;
-};
+}
