@@ -11,15 +11,18 @@ import java.util.Optional;
 
 @Repository
 public class AiGenerationJobClaimRepository {
-    static final String CLAIM_SQL = """
+    private static final String CLAIM_SQL_PREFIX = """
             WITH candidate AS (
-                SELECT job_id
-                FROM ai_generation_job
-                WHERE state = 'PENDING'
+                SELECT job.job_id
+                FROM ai_generation_job job
+            """;
+    private static final String CLAIM_SQL_SUFFIX = """
+                WHERE job.state = 'PENDING'
                   AND input_id IS NOT NULL
                   AND (next_attempt_at IS NULL OR next_attempt_at <= :now)
-                ORDER BY COALESCE(next_attempt_at, created_at), job_id
-                FOR UPDATE SKIP LOCKED
+                %s
+                ORDER BY COALESCE(job.next_attempt_at, job.created_at), job.job_id
+                FOR UPDATE OF job SKIP LOCKED
                 LIMIT 1
             ), claimed AS (
                 UPDATE ai_generation_job job
@@ -56,6 +59,20 @@ public class AiGenerationJobClaimRepository {
             JOIN ai_generation_input input ON input.input_id = claimed.input_id
             """;
 
+    static final String CLAIM_SQL = claimSql("", "");
+    static final String LEGACY_CLAIM_SQL = claimSql(
+            "JOIN run_session session ON session.session_id = job.session_id "
+                    + "AND session.user_id = job.user_id",
+            "AND job.job_type = 'RUN_REPORT_COMPAT' "
+                    + "AND session.coaching_generation_lane IS NULL"
+    );
+    static final String COACHING_CLAIM_SQL = claimSql(
+            "JOIN run_session session ON session.session_id = job.session_id "
+                    + "AND session.user_id = job.user_id",
+            "AND job.job_type = 'RUN_COACHING_V1' "
+                    + "AND session.coaching_generation_lane = 'COACHING_V1'"
+    );
+
     private final JdbcClient jdbcClient;
 
     public AiGenerationJobClaimRepository(JdbcClient jdbcClient) {
@@ -68,6 +85,33 @@ public class AiGenerationJobClaimRepository {
             Instant now,
             Instant leaseExpiresAt
     ) {
+        return claim(CLAIM_SQL, workerId, now, leaseExpiresAt);
+    }
+
+    @Transactional
+    public Optional<ClaimedJob> claimNextLegacy(
+            String workerId,
+            Instant now,
+            Instant leaseExpiresAt
+    ) {
+        return claim(LEGACY_CLAIM_SQL, workerId, now, leaseExpiresAt);
+    }
+
+    @Transactional
+    public Optional<ClaimedJob> claimNextCoaching(
+            String workerId,
+            Instant now,
+            Instant leaseExpiresAt
+    ) {
+        return claim(COACHING_CLAIM_SQL, workerId, now, leaseExpiresAt);
+    }
+
+    private Optional<ClaimedJob> claim(
+            String sql,
+            String workerId,
+            Instant now,
+            Instant leaseExpiresAt
+    ) {
         if (workerId == null || workerId.isBlank()) {
             throw new IllegalArgumentException("workerId is required");
         }
@@ -76,12 +120,16 @@ public class AiGenerationJobClaimRepository {
         }
         OffsetDateTime databaseNow = now.atOffset(ZoneOffset.UTC);
         OffsetDateTime databaseLeaseExpiry = leaseExpiresAt.atOffset(ZoneOffset.UTC);
-        return jdbcClient.sql(CLAIM_SQL)
+        return jdbcClient.sql(sql)
                 .param("workerId", workerId)
                 .param("now", databaseNow)
                 .param("leaseExpiresAt", databaseLeaseExpiry)
                 .query(ClaimedJob.class)
                 .optional();
+    }
+
+    private static String claimSql(String join, String scopePredicate) {
+        return CLAIM_SQL_PREFIX + join + "\n" + CLAIM_SQL_SUFFIX.formatted(scopePredicate);
     }
 
     public record ClaimedJob(

@@ -3,6 +3,7 @@ package com.runningcity.global.config;
 import com.runningcity.global.client.gms.OpenAiClient;
 import com.runningcity.onboarding.repository.UserPreferenceRepository;
 import com.runningcity.report.job.config.AiRecoveryConfiguration;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import com.runningcity.report.job.service.AiJobQueryService;
@@ -37,6 +38,10 @@ class AsyncConfigTest {
                 .withConfiguration(AutoConfigurations.of(TaskExecutionAutoConfiguration.class))
                 .withUserConfiguration(AsyncConfig.class, AiRecoveryConfiguration.class)
                 .withBean(AiReportService.class, () -> mock(AiReportService.class))
+                .withBean(
+                        CoachingSessionLaneService.class,
+                        () -> mock(CoachingSessionLaneService.class)
+                )
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasBean("applicationTaskExecutor");
@@ -82,6 +87,10 @@ class AsyncConfigTest {
                 )
                 .withBean(AiJobQueryService.class, () -> mock(AiJobQueryService.class))
                 .withBean(AiReportService.class, () -> legacyService)
+                .withBean(
+                        CoachingSessionLaneService.class,
+                        () -> mock(CoachingSessionLaneService.class)
+                )
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     Executor application = context.getBean("applicationTaskExecutor", Executor.class);

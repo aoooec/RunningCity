@@ -97,6 +97,7 @@ public class JwtSecurityConfiguration {
                         .permitAll()
                         .requestMatchers(HttpMethod.POST, "/sessions").authenticated()
                         .requestMatchers(HttpMethod.POST, "/sessions/*/finish").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/report/*/ai").authenticated()
                         .requestMatchers("/v2/**").authenticated()
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(oauth2 -> oauth2

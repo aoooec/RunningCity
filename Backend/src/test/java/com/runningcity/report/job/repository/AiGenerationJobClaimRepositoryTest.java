@@ -23,7 +23,7 @@ class AiGenerationJobClaimRepositoryTest {
     void claimIsOneAtomicSkipLockedJobAndAttemptStatement() {
         String sql = AiGenerationJobClaimRepository.CLAIM_SQL;
 
-        assertTrue(sql.contains("FOR UPDATE SKIP LOCKED"));
+        assertTrue(sql.contains("FOR UPDATE OF job SKIP LOCKED"));
         assertTrue(sql.contains("UPDATE ai_generation_job"));
         assertTrue(sql.contains("state = 'PROCESSING'"));
         assertTrue(sql.contains("attempt_count = attempt_count + 1"));
@@ -32,6 +32,14 @@ class AiGenerationJobClaimRepositoryTest {
         assertTrue(sql.contains("RETURNING attempt_id, job_id, attempt_no"));
         assertTrue(sql.indexOf("UPDATE ai_generation_job")
                 < sql.indexOf("INSERT INTO ai_generation_attempt"));
+        assertTrue(AiGenerationJobClaimRepository.LEGACY_CLAIM_SQL
+                .contains("job.job_type = 'RUN_REPORT_COMPAT'"));
+        assertTrue(AiGenerationJobClaimRepository.LEGACY_CLAIM_SQL
+                .contains("session.coaching_generation_lane IS NULL"));
+        assertTrue(AiGenerationJobClaimRepository.COACHING_CLAIM_SQL
+                .contains("job.job_type = 'RUN_COACHING_V1'"));
+        assertTrue(AiGenerationJobClaimRepository.COACHING_CLAIM_SQL
+                .contains("session.coaching_generation_lane = 'COACHING_V1'"));
     }
 
     @Test

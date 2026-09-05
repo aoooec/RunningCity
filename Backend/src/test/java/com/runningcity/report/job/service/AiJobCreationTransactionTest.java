@@ -1,5 +1,7 @@
 package com.runningcity.report.job.service;
 
+import com.runningcity.report.coaching.activation.CoachingSessionLaneRepository;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
 import com.runningcity.report.job.input.V1ReportCompatInputFactory;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
@@ -11,6 +13,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Method;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -90,10 +93,52 @@ class AiJobCreationTransactionTest {
         );
     }
 
+    @Test
+    void selectedCoachingSessionCannotCreateCompatInputOrJob() {
+        String url = System.getenv("AI_RECOVERY_DB_URL");
+        Assumptions.assumeTrue(url != null, "run through tools/ai_recovery_db_contract.py");
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                url,
+                System.getenv("AI_RECOVERY_DB_USER"),
+                System.getenv("AI_RECOVERY_DB_PASSWORD")
+        );
+        JdbcClient jdbc = JdbcClient.create(dataSource);
+        TransactionTemplate transaction = new TransactionTemplate(
+                new DataSourceTransactionManager(dataSource)
+        );
+        CoachingSessionLaneService lanes = new CoachingSessionLaneService(
+                new CoachingSessionLaneRepository(jdbc)
+        );
+        AiJobCreationService service = new AiJobCreationService(
+                jdbc, new V1ReportCompatInputFactory(), 3, lanes
+        );
+        long userId = insertUserAndPreference(jdbc);
+        long sessionId = jdbc.sql("""
+                INSERT INTO run_session (
+                    user_id, client_secret_key, type, device_type,
+                    start_time, end_time, total_distance, duration,
+                    avg_pace, avg_heart_rate, elevation,
+                    coaching_generation_lane,
+                    coaching_selection_policy_version,
+                    coaching_selected_at
+                ) VALUES (:userId, 'selected-no-compat', 'NORMAL', 'PHONE',
+                          CURRENT_TIMESTAMP - INTERVAL '30 minutes', CURRENT_TIMESTAMP,
+                          5000, 1800, 360, 145, 12, 'COACHING_V1',
+                          'RCV2-COACHING-ADMISSION-001', CURRENT_TIMESTAMP)
+                RETURNING session_id
+                """).param("userId", userId).query(Long.class).single();
+
+        transaction.executeWithoutResult(status -> service.onFinishedPhoneRun(sessionId));
+
+        assertEquals(0L, count(jdbc, "ai_generation_input", sessionId));
+        assertEquals(0L, count(jdbc, "ai_generation_job", sessionId));
+    }
+
     private long insertUserAndPreference(JdbcClient jdbc) {
         long userId = jdbc.sql("""
-                INSERT INTO users (email) VALUES ('c4@example.invalid') RETURNING user_id
-                """).query(Long.class).single();
+                INSERT INTO users (email) VALUES (:email) RETURNING user_id
+                """).param("email", "c4-" + UUID.randomUUID() + "@example.invalid")
+                .query(Long.class).single();
         jdbc.sql("""
                 INSERT INTO user_preferences (
                     user_id, has_running_history, fitness_level,

@@ -13,6 +13,7 @@ import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository.ClaimedJob;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
@@ -30,7 +31,9 @@ public final class AiJobWorker {
     private final AiJobAttemptService attemptService;
     private final AiJobRetryPolicy retryPolicy;
     private final AiModelPort modelPort;
-    private final AiRecoveryProperties properties;
+    private final Duration providerTimeout;
+    private final Duration leaseDuration;
+    private final ClaimScope claimScope;
     private final Clock clock;
     private final ExecutorService callExecutor;
 
@@ -44,23 +47,49 @@ public final class AiJobWorker {
             Clock clock,
             ExecutorService callExecutor
     ) {
+        this(
+                workerId, claimRepository, attemptService, retryPolicy, modelPort,
+                properties.getProviderTimeout(), properties.getLeaseDuration(),
+                ClaimScope.ALL, clock, callExecutor
+        );
+    }
+
+    public AiJobWorker(
+            String workerId,
+            AiGenerationJobClaimRepository claimRepository,
+            AiJobAttemptService attemptService,
+            AiJobRetryPolicy retryPolicy,
+            AiModelPort modelPort,
+            Duration providerTimeout,
+            Duration leaseDuration,
+            ClaimScope claimScope,
+            Clock clock,
+            ExecutorService callExecutor
+    ) {
         this.workerId = workerId;
         this.claimRepository = claimRepository;
         this.attemptService = attemptService;
         this.retryPolicy = retryPolicy;
         this.modelPort = modelPort;
-        this.properties = properties;
+        this.providerTimeout = providerTimeout;
+        this.leaseDuration = leaseDuration;
+        this.claimScope = claimScope;
         this.clock = clock;
         this.callExecutor = callExecutor;
     }
 
     public RunOutcome runOne() {
         Instant claimedAt = clock.instant();
-        Optional<ClaimedJob> maybeClaim = claimRepository.claimNext(
-                workerId,
-                claimedAt,
-                claimedAt.plus(properties.getLeaseDuration())
-        );
+        Instant leaseExpiresAt = claimedAt.plus(leaseDuration);
+        Optional<ClaimedJob> maybeClaim = switch (claimScope) {
+            case ALL -> claimRepository.claimNext(workerId, claimedAt, leaseExpiresAt);
+            case LEGACY -> claimRepository.claimNextLegacy(
+                    workerId, claimedAt, leaseExpiresAt
+            );
+            case COACHING -> claimRepository.claimNextCoaching(
+                    workerId, claimedAt, leaseExpiresAt
+            );
+        };
         if (maybeClaim.isEmpty()) {
             return RunOutcome.NO_JOB;
         }
@@ -117,13 +146,13 @@ public final class AiJobWorker {
         Future<AiModelResult> future;
         try {
             future = callExecutor.submit(
-                    () -> prepared.execute(properties.getProviderTimeout())
+                    () -> prepared.execute(providerTimeout)
             );
         } catch (RejectedExecutionException rejected) {
             throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
         }
         try {
-            return future.get(properties.getProviderTimeout().toMillis(), TimeUnit.MILLISECONDS);
+            return future.get(providerTimeout.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException timeout) {
             future.cancel(true);
             throw new AiModelFailure(AiModelFailure.Kind.TIMEOUT);
@@ -169,5 +198,11 @@ public final class AiJobWorker {
         FAILED_RETRYABLE,
         FAILED_FINAL,
         SUCCEEDED
+    }
+
+    public enum ClaimScope {
+        ALL,
+        LEGACY,
+        COACHING
     }
 }

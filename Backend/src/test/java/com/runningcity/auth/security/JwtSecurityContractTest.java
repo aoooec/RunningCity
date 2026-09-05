@@ -108,6 +108,10 @@ class JwtSecurityContractTest {
                 .andExpect(status().isOk())
                 .andExpect(content().string("42"));
         assertUnauthorized(get("/v2/owner"));
+        assertUnauthorized(post("/report/11/ai"));
+        mockMvc.perform(post("/report/11/ai")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -203,7 +207,9 @@ class JwtSecurityContractTest {
             this.currentUser = currentUser;
         }
 
-        @PostMapping({"/auth/login", "/auth/signup", "/sessions"})
+        @PostMapping({
+                "/auth/login", "/auth/signup", "/sessions", "/report/{sid}/ai"
+        })
         String postProbe() {
             return "ok";
         }

@@ -32,6 +32,7 @@ public class CoachingStatusRepository {
             WHERE job.session_id = :sessionId
               AND job.user_id = :ownerUserId
               AND session.user_id = :ownerUserId
+              AND session.coaching_generation_lane = 'COACHING_V1'
               AND job.job_type = 'RUN_COACHING_V1'
             """;
 
@@ -51,6 +52,7 @@ public class CoachingStatusRepository {
                AND session.session_id = job.session_id
                AND session.user_id = job.user_id
                AND session.user_id = :ownerUserId
+               AND session.coaching_generation_lane = 'COACHING_V1'
                AND input.input_id = job.input_id
                AND input.user_id = job.user_id
                AND input.session_id = job.session_id

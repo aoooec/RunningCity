@@ -1,5 +1,10 @@
 package com.runningcity.report.job.service;
 
+import com.runningcity.global.exception.BaseException;
+import com.runningcity.global.response.CommonResponseCode;
+import com.runningcity.report.coaching.activation.CoachingActivationResponseCode;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneRepository;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
 import com.runningcity.report.dto.AiReportGenerationResponse;
 import com.runningcity.report.job.input.V1ReportCompatInputFactory;
 import org.junit.jupiter.api.Assumptions;
@@ -10,6 +15,7 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class AiJobQueryServiceTest {
     @Test
@@ -19,7 +25,11 @@ class AiJobQueryServiceTest {
         long stranger = fixture.user(false, "manual-stranger@example.invalid");
         long session = fixture.session(owner, "manual-phone", "PHONE");
 
-        assertEquals("NOT_ELIGIBLE", fixture.request(stranger, session).state());
+        BaseException hidden = assertThrows(
+                BaseException.class,
+                () -> fixture.request(stranger, session)
+        );
+        assertEquals(CommonResponseCode.NOT_FOUND, hidden.getResponseCode());
         assertEquals(0L, fixture.count("ai_generation_job", session));
 
         AiReportGenerationResponse first = fixture.request(owner, session);
@@ -33,6 +43,25 @@ class AiJobQueryServiceTest {
         assertEquals(1L, fixture.count("ai_generation_input", session));
         assertEquals(1L, fixture.count("ai_generation_job", session));
         assertEquals(0L, fixture.countAttempts(session));
+    }
+
+    @Test
+    void selectedCoachingOwnerGetsConflictAndNoLegacyCompatJob() {
+        Fixture fixture = fixture();
+        long owner = fixture.user(true, "manual-coaching@example.invalid");
+        long session = fixture.session(owner, "manual-coaching", "PHONE", true);
+
+        BaseException conflict = assertThrows(
+                BaseException.class,
+                () -> fixture.request(owner, session)
+        );
+
+        assertEquals(
+                CoachingActivationResponseCode.LEGACY_GENERATION_DISABLED,
+                conflict.getResponseCode()
+        );
+        assertEquals(0L, fixture.count("ai_generation_input", session));
+        assertEquals(0L, fixture.count("ai_generation_job", session));
     }
 
     @Test
@@ -99,13 +128,16 @@ class AiJobQueryServiceTest {
                 System.getenv("AI_RECOVERY_DB_PASSWORD")
         );
         JdbcClient jdbc = JdbcClient.create(dataSource);
+        CoachingSessionLaneService lanes = new CoachingSessionLaneService(
+                new CoachingSessionLaneRepository(jdbc)
+        );
         AiJobCreationService creation = new AiJobCreationService(
-                jdbc, new V1ReportCompatInputFactory(), 3
+                jdbc, new V1ReportCompatInputFactory(), 3, lanes
         );
         return new Fixture(
                 jdbc,
                 new TransactionTemplate(new DataSourceTransactionManager(dataSource)),
-                new AiJobQueryService(jdbc, creation)
+                new AiJobQueryService(jdbc, creation, lanes)
         );
     }
 
@@ -133,17 +165,33 @@ class AiJobQueryServiceTest {
         }
 
         long session(long userId, String key, String device) {
+            return session(userId, key, device, false);
+        }
+
+        long session(long userId, String key, String device, boolean coaching) {
             return jdbc.sql("""
                     INSERT INTO run_session (
                         user_id, client_secret_key, type, device_type,
                         start_time, end_time, total_distance, duration,
-                        avg_pace, avg_heart_rate, elevation
+                        avg_pace, avg_heart_rate, elevation,
+                        coaching_generation_lane,
+                        coaching_selection_policy_version,
+                        coaching_selected_at
                     ) VALUES (:userId, :key, 'NORMAL', :device,
                               CURRENT_TIMESTAMP - INTERVAL '30 minutes', CURRENT_TIMESTAMP,
-                              5000, 1800, 360, 145, 12)
+                              5000, 1800, 360, 145, 12,
+                              :lane, :policy,
+                              CASE WHEN CAST(:lane AS varchar) IS NULL
+                                   THEN NULL ELSE CURRENT_TIMESTAMP END)
                     RETURNING session_id
                     """).param("userId", userId).param("key", key)
-                    .param("device", device).query(Long.class).single();
+                    .param("device", device)
+                    .param("lane", coaching ? "COACHING_V1" : null)
+                    .param(
+                            "policy",
+                            coaching ? "RCV2-COACHING-ADMISSION-001" : null
+                    )
+                    .query(Long.class).single();
         }
 
         void jobState(long sessionId, String state, String error) {

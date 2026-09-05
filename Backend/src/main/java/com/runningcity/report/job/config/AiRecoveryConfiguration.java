@@ -1,6 +1,7 @@
 package com.runningcity.report.job.config;
 
 import com.runningcity.report.job.input.V1ReportCompatInputFactory;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.service.AiJobCreationService;
 import com.runningcity.report.job.service.AiJobAttemptService;
@@ -56,7 +57,8 @@ public class AiRecoveryConfiguration {
     )
     RunCompletionJobPort recoveryCompletionJobPort(
             JdbcClient jdbcClient,
-            AiRecoveryProperties properties
+            AiRecoveryProperties properties,
+            CoachingSessionLaneService laneService
     ) {
         Integer maxAttempts = properties.getMaxAttempts();
         if (maxAttempts == null || maxAttempts < 1 || maxAttempts > 10) {
@@ -67,7 +69,8 @@ public class AiRecoveryConfiguration {
         return new AiJobCreationService(
                 jdbcClient,
                 new V1ReportCompatInputFactory(),
-                maxAttempts
+                maxAttempts,
+                laneService
         );
     }
 
@@ -92,9 +95,10 @@ public class AiRecoveryConfiguration {
             matchIfMissing = true
     )
     AiGenerationModeRouter legacyAiGenerationModeRouter(
-            AiReportService legacyService
+            AiReportService legacyService,
+            CoachingSessionLaneService laneService
     ) {
-        return new LegacyAiGenerationModeRouter(legacyService);
+        return new LegacyAiGenerationModeRouter(legacyService, laneService);
     }
 
     @Bean
@@ -165,8 +169,8 @@ public class AiRecoveryConfiguration {
     )
     AiJobWorker aiJobWorker(
             AiGenerationJobClaimRepository claimRepository,
-            AiJobAttemptService attemptService,
-            AiJobRetryPolicy retryPolicy,
+            @Qualifier("aiJobAttemptService") AiJobAttemptService attemptService,
+            @Qualifier("aiJobRetryPolicy") AiJobRetryPolicy retryPolicy,
             AiModelPort modelPort,
             AiRecoveryProperties properties,
             Clock clock,
@@ -174,7 +178,9 @@ public class AiRecoveryConfiguration {
     ) {
         return new AiJobWorker(
                 properties.getWorkerId(), claimRepository, attemptService,
-                retryPolicy, modelPort, properties, clock, callExecutor
+                retryPolicy, modelPort, properties.getProviderTimeout(),
+                properties.getLeaseDuration(), AiJobWorker.ClaimScope.LEGACY,
+                clock, callExecutor
         );
     }
 
@@ -184,8 +190,8 @@ public class AiRecoveryConfiguration {
             havingValue = "RECOVERY_CONTRACT"
     )
     AiRecoveryRuntime aiRecoveryRuntime(
-            AiJobRecoveryScheduler scheduler,
-            AiJobWorker worker,
+            @Qualifier("aiJobRecoveryScheduler") AiJobRecoveryScheduler scheduler,
+            @Qualifier("aiJobWorker") AiJobWorker worker,
             Clock clock
     ) {
         return new AiRecoveryRuntime(scheduler, worker, clock);

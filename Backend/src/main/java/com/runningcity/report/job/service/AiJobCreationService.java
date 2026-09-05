@@ -3,6 +3,7 @@ package com.runningcity.report.job.service;
 import com.runningcity.report.job.input.V1ReportCompatCanonicalizer;
 import com.runningcity.report.job.input.V1ReportCompatInputFactory;
 import com.runningcity.report.job.input.V1ReportCompatInputV1;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
 import com.runningcity.run.port.RunCompletionJobPort;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -13,20 +14,34 @@ public class AiJobCreationService implements RunCompletionJobPort {
     private final JdbcClient jdbcClient;
     private final V1ReportCompatInputFactory inputFactory;
     private final int maxAttempts;
+    private final CoachingSessionLaneService laneService;
 
     public AiJobCreationService(
             JdbcClient jdbcClient,
             V1ReportCompatInputFactory inputFactory,
             int maxAttempts
     ) {
+        this(jdbcClient, inputFactory, maxAttempts, null);
+    }
+
+    public AiJobCreationService(
+            JdbcClient jdbcClient,
+            V1ReportCompatInputFactory inputFactory,
+            int maxAttempts,
+            CoachingSessionLaneService laneService
+    ) {
         this.jdbcClient = jdbcClient;
         this.inputFactory = inputFactory;
         this.maxAttempts = maxAttempts;
+        this.laneService = laneService;
     }
 
     @Override
     @Transactional(propagation = Propagation.MANDATORY)
     public void onFinishedPhoneRun(long sessionId) {
+        if (laneService != null && laneService.isCoaching(sessionId)) {
+            return;
+        }
         V1ReportCompatInputFactory.PersistedSource source = persistedSource(sessionId);
         if (!eligible(source)) {
             return;

@@ -172,6 +172,18 @@ def main() -> int:
         ])
         migrate(network, database, password, target="9")
         migrate(network, database, password)
+        lane_adoption = run([
+            "docker", "exec", "-e", f"PGPASSWORD={password}", database,
+            "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", """
+            SELECT count(*) > 0
+                   AND bool_and(coaching_generation_lane IS NULL)
+                   AND bool_and(coaching_selection_policy_version IS NULL)
+                   AND bool_and(coaching_selected_at IS NULL)
+            FROM run_session
+            """,
+        ])
+        if lane_adoption != "t":
+            raise ContractFailure("V13 adoption selected or rewrote an existing session")
         port = run(["docker", "port", database, "5432/tcp"]).rsplit(":", 1)[1]
         test_env = os.environ.copy()
         test_env.update({
@@ -213,6 +225,8 @@ def main() -> int:
             "com.runningcity.report.coaching.readiness.CoachingReadinessDatabaseTest",
             "--tests",
             "com.runningcity.report.coaching.input.CoachingInputDatabaseTest",
+            "--tests",
+            "com.runningcity.report.coaching.activation.CoachingActivationDatabaseTest",
         ], env=test_env)
         if "BUILD SUCCESSFUL" not in output:
             raise ContractFailure("Gradle did not report success")

@@ -26,8 +26,8 @@ public final class AiRecoveryRuntime {
     )
     public void poll() {
         Instant now = clock.instant();
-        recoveryScheduler.recoverExpiredLeases(now);
-        recoveryScheduler.releaseDueRetries(now);
+        recoveryScheduler.recoverExpiredLegacyLeases(now);
+        recoveryScheduler.releaseDueLegacyRetries(now);
         worker.runOne();
     }
 }

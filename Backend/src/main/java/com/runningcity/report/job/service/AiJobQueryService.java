@@ -1,9 +1,11 @@
 package com.runningcity.report.job.service;
 
 import com.runningcity.report.dto.AiReportGenerationResponse;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
 import com.runningcity.run.port.RunCompletionJobPort;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
@@ -12,17 +14,25 @@ import java.util.Optional;
 public class AiJobQueryService {
     private final JdbcClient jdbcClient;
     private final RunCompletionJobPort completionJobPort;
+    private final CoachingSessionLaneService laneService;
 
+    @Autowired
     public AiJobQueryService(
             JdbcClient jdbcClient,
-            RunCompletionJobPort completionJobPort
+            RunCompletionJobPort completionJobPort,
+            CoachingSessionLaneService laneService
     ) {
         this.jdbcClient = jdbcClient;
         this.completionJobPort = completionJobPort;
+        this.laneService = laneService;
     }
 
     @Transactional
     public AiReportGenerationResponse request(long userId, long sessionId) {
+        if (laneService != null) {
+            var lane = laneService.requireOwnedFinalized(userId, sessionId);
+            laneService.rejectLegacyGenerationForCoaching(lane);
+        }
         if (!ownsFinalizedSession(userId, sessionId)) {
             return AiReportGenerationResponse.notEligible();
         }

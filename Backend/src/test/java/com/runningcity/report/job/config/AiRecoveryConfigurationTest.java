@@ -1,5 +1,6 @@
 package com.runningcity.report.job.config;
 
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
 import com.runningcity.report.job.service.AiJobAttemptService;
 import com.runningcity.report.job.service.AiJobCreationService;
 import com.runningcity.report.job.port.AiModelPort;
@@ -32,6 +33,10 @@ class AiRecoveryConfigurationTest {
     @Test
     void defaultLegacyModeHasExactlyOneNoOpCompletionPort() {
         runner.withBean(AiReportService.class, () -> mock(AiReportService.class))
+                .withBean(
+                        CoachingSessionLaneService.class,
+                        () -> mock(CoachingSessionLaneService.class)
+                )
                 .run(context -> {
                     assertThat(context).hasSingleBean(RunCompletionJobPort.class);
             assertThat(context).doesNotHaveBean(AiJobCreationService.class);
@@ -64,6 +69,10 @@ class AiRecoveryConfigurationTest {
                         () -> mock(AiGenerationJobClaimRepository.class)
                 )
                 .withBean(AiJobQueryService.class, () -> mock(AiJobQueryService.class))
+                .withBean(
+                        CoachingSessionLaneService.class,
+                        () -> mock(CoachingSessionLaneService.class)
+                )
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(RunCompletionJobPort.class);

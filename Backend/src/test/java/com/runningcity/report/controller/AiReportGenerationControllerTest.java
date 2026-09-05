@@ -1,19 +1,35 @@
 package com.runningcity.report.controller;
 
+import com.runningcity.auth.security.CurrentUser;
+import com.runningcity.global.exception.BaseException;
 import com.runningcity.report.dto.AiReportGenerationResponse;
 import com.runningcity.report.service.AiGenerationModeRouter;
 import com.runningcity.report.service.ReportService;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class AiReportGenerationControllerTest {
     private final AiGenerationModeRouter router = mock(AiGenerationModeRouter.class);
+    private final CurrentUser currentUser = mock(CurrentUser.class);
     private final ReportController controller = new ReportController(
-            mock(ReportService.class), router
+            mock(ReportService.class), router, currentUser
     );
+
+    AiReportGenerationControllerTest() {
+        when(currentUser.requireUserId()).thenReturn(7L);
+    }
+
+    @Test
+    void queryUserMustMatchAuthenticatedPrincipal() {
+        assertThrows(
+                BaseException.class,
+                () -> controller.regenerateAiReport(8L, 11L)
+        );
+    }
 
     @Test
     void runnableStatesReturnAcceptedWithStableDataContract() {

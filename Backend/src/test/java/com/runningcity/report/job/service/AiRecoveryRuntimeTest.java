@@ -1,5 +1,6 @@
 package com.runningcity.report.job.service;
 
+import com.runningcity.report.coaching.config.CoachingAiRuntime;
 import com.runningcity.report.job.config.AiRecoveryProperties;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.port.AiPreparedCall;
@@ -40,9 +41,27 @@ class AiRecoveryRuntimeTest {
         runtime.poll();
 
         var order = inOrder(scheduler, worker);
-        order.verify(scheduler).recoverExpiredLeases(NOW);
-        order.verify(scheduler).releaseDueRetries(NOW);
+        order.verify(scheduler).recoverExpiredLegacyLeases(NOW);
+        order.verify(scheduler).releaseDueLegacyRetries(NOW);
         order.verify(worker).runOne();
+    }
+
+    @Test
+    void coachingPollTouchesOnlyCoachingRecoveryScope() {
+        AiJobRecoveryScheduler scheduler = mock(AiJobRecoveryScheduler.class);
+        AiJobWorker worker = mock(AiJobWorker.class);
+        CoachingAiRuntime runtime = new CoachingAiRuntime(
+                scheduler, worker, Clock.fixed(NOW, ZoneOffset.UTC)
+        );
+
+        runtime.poll();
+
+        var order = inOrder(scheduler, worker);
+        order.verify(scheduler).recoverExpiredCoachingLeases(NOW);
+        order.verify(scheduler).releaseDueCoachingRetries(NOW);
+        order.verify(worker).runOne();
+        verify(scheduler, never()).recoverExpiredLeases(any());
+        verify(scheduler, never()).releaseDueRetries(any());
     }
 
     @Test
@@ -111,6 +130,29 @@ class AiRecoveryRuntimeTest {
         verify(prepared, never()).execute(any());
         verify(attempts).completeBeforeProviderCallFailure(
                 eq(claim), eq("worker"), any(AiJobRetryPolicy.Decision.class), eq(NOW));
+    }
+
+    @Test
+    void coachingScopeNeverClaimsLegacyJobs() {
+        AiGenerationJobClaimRepository claims = mock(AiGenerationJobClaimRepository.class);
+        AiJobAttemptService attempts = mock(AiJobAttemptService.class);
+        AiModelPort port = mock(AiModelPort.class);
+        AiRecoveryProperties properties = properties();
+        when(claims.claimNextCoaching(eq("coaching-worker"), eq(NOW), any()))
+                .thenReturn(Optional.empty());
+        AiJobWorker worker = new AiJobWorker(
+                "coaching-worker", claims, attempts,
+                new AiJobRetryPolicy(properties), port,
+                properties.getProviderTimeout(), properties.getLeaseDuration(),
+                AiJobWorker.ClaimScope.COACHING,
+                Clock.fixed(NOW, ZoneOffset.UTC), new RejectingExecutor()
+        );
+
+        assertEquals(AiJobWorker.RunOutcome.NO_JOB, worker.runOne());
+
+        verify(claims).claimNextCoaching(eq("coaching-worker"), eq(NOW), any());
+        verify(claims, never()).claimNext(any(), any(), any());
+        verify(claims, never()).claimNextLegacy(any(), any(), any());
     }
 
     private AiRecoveryProperties properties() {
