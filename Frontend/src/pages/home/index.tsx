@@ -23,6 +23,7 @@ const HomePage = () => {
   const userId = useAuthStore((state) => state.user?.userId ?? 0);
   const activeRun = useActiveRunStore((state) => state.active);
   const beginRun = useActiveRunStore((state) => state.begin);
+  const setNativeState = useActiveRunStore((state) => state.setNativeState);
   const clearRun = useActiveRunStore((state) => state.clear);
   const [gpsData, setGpsData] = useState<{ lat: number; lng: number } | null>(null);
   const [currentSessionId, setCurrentSessionId] = useState<number | null>(null);
@@ -49,11 +50,11 @@ const HomePage = () => {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    fetchGetEquippedItems().then((data) => {
+    void fetchGetEquippedItems().then((data) => {
       sync(data);
       setLoading(false);
     });
-  }, []);
+  }, [sync]);
 
   if (loading) {
     return (
@@ -75,7 +76,7 @@ const HomePage = () => {
       if (current != null) {
         if (canReturnToActiveRun(userId, current, useActiveRunStore.getState().active)) {
           const marker = useActiveRunStore.getState().active!;
-          navigate("/running", {
+          void navigate("/running", {
             state: { sessionId: current, experienceMode: marker.experienceMode },
           });
         }
@@ -89,9 +90,10 @@ const HomePage = () => {
         experienceMode: created.experienceMode,
       });
       AndroidBridge.startRunning(String(created.sessionId));
+      setNativeState(created.sessionId, "RUNNING");
       AndroidBridge.showToast("러닝을 시작합니다! 🏃");
       setGpsData(AndroidBridge.getGPSData());
-      navigate("/running", {
+      void navigate("/running", {
         state: {
           sessionId: created.sessionId,
           experienceMode: created.experienceMode,
@@ -150,7 +152,7 @@ const HomePage = () => {
               <button
                 type="button"
                 className="bg-primary text-custom-black flex-1 rounded-lg px-3 py-2 font-semibold"
-                onClick={handleStartRunning}
+                onClick={() => void handleStartRunning()}
                 disabled={isStarting}
               >
                 러닝으로 돌아가기
@@ -159,7 +161,7 @@ const HomePage = () => {
             <button
               type="button"
               className="border-accent-red text-custom-white flex-1 rounded-lg border px-3 py-2"
-              onClick={handleCancelCurrent}
+              onClick={() => void handleCancelCurrent()}
               disabled={isStarting}
             >
               열린 러닝 취소
@@ -171,7 +173,7 @@ const HomePage = () => {
       {currentSessionId == null && (
         <button
           type="button"
-          onClick={handleStartRunning}
+          onClick={() => void handleStartRunning()}
           disabled={isStarting}
           className="border-primary bg-section-bg text-primary shadow-primary/20 mb-8 flex w-full justify-center rounded-lg border-2 px-5 py-5 text-lg font-bold shadow-lg disabled:opacity-50"
         >

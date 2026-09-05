@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { finishPhoneRun } from "@/entities/run/api";
+import { finishPhoneRun, getCurrentCoachingSession } from "@/entities/run/api";
 import type {
   ExperienceMode,
   PhoneFinishPayload,
@@ -11,12 +11,13 @@ import { RunningMetrics } from "@/entities/run/ui/RunningMetrics";
 import { useAuthStore } from "@/features/auth/model/useAuthStore";
 import { useActiveRunStore } from "@/features/running/model/useActiveRunStore";
 import { AndroidBridge, initializeAndroidListener } from "@/shared/lib";
+import { canEnterRunningRoute } from "./runningRouteAccess";
 
-type RunningRouteState = {
+interface RunningRouteState {
   sessionId?: number;
   mode?: "entry";
   experienceMode?: ExperienceMode;
-};
+}
 
 const RunningPage = () => {
   const navigate = useNavigate();
@@ -28,8 +29,13 @@ const RunningPage = () => {
   const completeRun = useActiveRunStore((run) => run.complete);
   const isEntry = routeState?.mode === "entry";
   const sessionId = routeState?.sessionId ?? (!isEntry ? active?.sessionId : undefined);
+  const experienceMode = routeState?.experienceMode ?? active?.experienceMode;
+  const isCoachingExperience = !isEntry && experienceMode === "COACHING_V1";
 
-  const [state, setState] = useState<RunningState>("RUNNING");
+  const [state, setState] = useState<RunningState>(() =>
+    isCoachingExperience && active ? active.nativeState : "RUNNING",
+  );
+  const [routeAllowed, setRouteAllowed] = useState(isEntry);
   const [metrics, setMetrics] = useState<RunningMetricsType>({
     heartRate: 0,
     pace: 0,
@@ -40,14 +46,14 @@ const RunningPage = () => {
   const [finishError, setFinishError] = useState<string | null>(null);
   const [terminalPayload, setTerminalPayload] = useState<PhoneFinishPayload | null>(null);
 
-  const submitFinish = async (payload: PhoneFinishPayload) => {
+  const submitFinish = useCallback(async (payload: PhoneFinishPayload) => {
     if (sessionId == null) return;
     setIsFinishing(true);
     setFinishError(null);
     try {
       await finishPhoneRun(sessionId, payload);
       completeRun(sessionId);
-      navigate(`/report/${sessionId}`, {
+      void navigate(`/report/${sessionId}`, {
         replace: true,
         state: { experienceMode: routeState?.experienceMode ?? active?.experienceMode },
       });
@@ -55,7 +61,7 @@ const RunningPage = () => {
       setFinishError("러닝 저장에 실패했습니다. 같은 기록으로 다시 시도해 주세요.");
       setIsFinishing(false);
     }
-  };
+  }, [active?.experienceMode, completeRun, navigate, routeState?.experienceMode, sessionId]);
 
   useEffect(() => {
     return initializeAndroidListener((message) => {
@@ -85,14 +91,41 @@ const RunningPage = () => {
         setState("STOPPED");
       }
     });
-  }, [sessionId]);
+  }, [sessionId, submitFinish]);
 
   useEffect(() => {
-    if (!sessionId || isEntry) return;
-    if (!userId || active?.ownerUserId !== userId || active.sessionId !== sessionId) {
-      navigate("/", { replace: true });
-    }
-  }, [active, isEntry, navigate, sessionId, userId]);
+    let current = true;
+    const checkRoute = async () => {
+      if (isEntry) {
+        setRouteAllowed(sessionId != null);
+        return;
+      }
+
+      const serverCurrentSessionId = isCoachingExperience
+        ? (await getCurrentCoachingSession()).session?.sessionId ?? null
+        : null;
+      if (!current) return;
+      const allowed = canEnterRunningRoute({
+        isEntry,
+        experienceMode,
+        userId,
+        sessionId,
+        marker: active,
+        serverCurrentSessionId,
+      });
+      setRouteAllowed(allowed);
+      if (!allowed) void navigate("/", { replace: true });
+    };
+
+    void checkRoute().catch(() => {
+      if (!current) return;
+      setRouteAllowed(false);
+      void navigate("/", { replace: true });
+    });
+    return () => {
+      current = false;
+    };
+  }, [active, experienceMode, isCoachingExperience, isEntry, navigate, sessionId, userId]);
 
   useEffect(() => {
     if (state !== "RUNNING" || AndroidBridge.isAndroid()) return;
@@ -125,7 +158,7 @@ const RunningPage = () => {
     if (sessionId == null || isFinishing) return;
     AndroidBridge.stopRunning(String(sessionId));
     if (isEntry) {
-      navigate(`/entry/${sessionId}`, { replace: true });
+      void navigate(`/entry/${sessionId}`, { replace: true });
       return;
     }
     setIsFinishing(true);
@@ -134,6 +167,10 @@ const RunningPage = () => {
 
   if (sessionId == null) {
     return <div className="p-5 text-red-400">유효한 러닝 세션이 없습니다.</div>;
+  }
+
+  if (!routeAllowed) {
+    return <div className="p-5 text-sm text-gray-300">열린 러닝 상태를 확인하고 있어요…</div>;
   }
 
   return (
@@ -166,7 +203,7 @@ const RunningPage = () => {
               <button
                 type="button"
                 className="mt-3 w-full rounded border border-red-400 px-3 py-2"
-                onClick={() => navigate("/", { replace: true })}
+                onClick={() => void navigate("/", { replace: true })}
               >
                 홈에서 열린 러닝 확인
               </button>
