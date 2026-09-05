@@ -216,8 +216,8 @@ class CoachingInputDatabaseTest {
     }
 
     @Test
-    void creationAtomicallyFreezesAndRetainsOneCoachingJob() {
-        try (Fixture fixture = fixture()) {
+    void concurrentCreationAtomicallyFreezesAndRetainsOneCoachingJob() throws Exception {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
             long owner = fixture.user();
             SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
             CoachingGenerationJobCreationService creation = new CoachingGenerationJobCreationService(
@@ -226,10 +226,19 @@ class CoachingInputDatabaseTest {
             TransactionTemplate transaction = new TransactionTemplate(
                     fixture.context.getBean(PlatformTransactionManager.class)
             );
-            Long first = transaction.execute(status -> creation.createPendingFromSourceSet(
-                    source.sourceSetId()).orElseThrow());
-            Long second = transaction.execute(status -> creation.createPendingFromSourceSet(
-                    source.sourceSetId()).orElseThrow());
+            CountDownLatch ready = new CountDownLatch(2), start = new CountDownLatch(1);
+            Future<Long> firstCall = executor.submit(() -> {
+                ready.countDown(); fixture.await(start);
+                return transaction.execute(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
+            });
+            Future<Long> secondCall = executor.submit(() -> {
+                ready.countDown(); fixture.await(start);
+                return transaction.execute(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
+            });
+            assertTrue(ready.await(2, TimeUnit.SECONDS));
+            start.countDown();
+            Long first = firstCall.get(5, TimeUnit.SECONDS);
+            Long second = secondCall.get(5, TimeUnit.SECONDS);
 
             assertEquals(first, second);
             assertEquals(1L, fixture.jdbc.sql("""
