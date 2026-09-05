@@ -1,0 +1,14 @@
+{
+  "contract_version": "RCV2-MISSION-EVALUATOR-001",
+  "metric": "DISTANCE",
+  "operator": "GTE",
+  "unit": "METRES",
+  "cases": [
+    {"name": "below", "status": "AVAILABLE", "metres": 4999, "target_metres": 5000, "outcome": "NOT_MET", "reason": "BELOW_TARGET"},
+    {"name": "equal", "status": "AVAILABLE", "metres": 5000, "target_metres": 5000, "outcome": "MET", "reason": "TARGET_REACHED"},
+    {"name": "above", "status": "AVAILABLE", "metres": 5001, "target_metres": 5000, "outcome": "MET", "reason": "TARGET_REACHED"},
+    {"name": "zero", "status": "AVAILABLE", "metres": 0, "target_metres": 5000, "outcome": "NOT_MET", "reason": "BELOW_TARGET"},
+    {"name": "missing", "status": "MISSING", "metres": null, "target_metres": 5000, "outcome": "UNVERIFIABLE", "reason": "DISTANCE_MISSING"},
+    {"name": "invalid", "status": "INVALID", "metres": null, "target_metres": 5000, "outcome": "UNVERIFIABLE", "reason": "DISTANCE_INVALID"}
+  ]
+}

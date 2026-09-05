@@ -158,11 +158,18 @@ When a safe range exists, a proposal is required. A valid output creates the pro
 
 ### 6.6 Explicit user decision
 
-A valid proposal is immutable. The user chooses one command:
+A valid proposal is immutable. The result screen exposes only actions supported
+by its frozen source:
 
-- **Accept** — activate the proposal as written;
-- **Maintain** — when an eligible frozen source exists, keep that previous target without another AI call;
-- **Reject** — decline the new proposal without creating a replacement mission. Any existing active mission remains unchanged; rejection is not cancellation.
+- proposal with a frozen mission source: **Accept** or **Maintain**;
+- proposal without a frozen mission source: **Accept** or **Reject**;
+- report-only result with a frozen mission source: **Maintain** only; and
+- report-only result without a frozen mission source: no mission action.
+
+**Accept** activates the proposal as written. **Maintain** is always an explicit
+user action and keeps the frozen previous target without another AI call.
+**Reject** declines a source-free proposal without creating a mission. It is not
+mission cancellation. A failed-final job has no report-only maintain action.
 
 The immutable `ProposalDecision.type` is `ACCEPT`, `MAINTAIN`, or `REJECT`. Accept marks the proposal accepted. A valid maintain or reject decision leaves the generation job in `Job.SUCCEEDED` and moves only the new proposal to terminal `Proposal.REJECTED`; their immutable decision types remain distinct for idempotency, audit, and product behavior. A validation failure never creates a rejected proposal, because it creates no proposal at all.
 
@@ -170,7 +177,9 @@ If the maintained mission is still active, it stays active. If the frozen source
 
 The source mission, criteria version and hash, and profile-goal version are frozen with the proposal. A stale or no-longer-allowed source fails closed instead of selecting a different “latest mission” when the button is pressed.
 
-Maintaining or rejecting does not regenerate from the same run. A later eligible run that again exceeds the current coaching baseline can supply new evidence for another proposal.
+Maintaining or rejecting does not regenerate from the same run. A later eligible
+run supplies new evidence for another coaching cycle. No timeout, missing action,
+or report-only result silently maintains or recreates a mission.
 
 ### 6.7 Profile goal synchronization
 
