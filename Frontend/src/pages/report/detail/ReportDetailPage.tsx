@@ -1,10 +1,8 @@
 // src/pages/report/detail/ReportDetailPage.tsx
 import { BackIconButton } from "@/shared/ui/IconButtons";
-import { useMemo } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import { useReportDetailQuery } from "@/entities/report/api/useReportDetailQuery";
 import ReportRouteMap from "@/entities/report/ui/ReportRouteMap";
-import { formatPace, formatDuration } from "@/shared/lib/format";
 import { CommonButton } from "@/shared/ui";
 import { useRegenerateAiReport } from "@/entities/report/api/useRegenerateAiReport";
 import { CoachingJourneyPanel } from "@/entities/coaching/ui/CoachingJourneyPanel";
@@ -12,6 +10,7 @@ import type { ExperienceMode } from "@/entities/run/model/types";
 import { useActiveRunStore } from "@/features/running/model/useActiveRunStore";
 import { useAuthStore } from "@/features/auth/model/useAuthStore";
 import { presentCoachingEvaluation } from "@/entities/report/ui/coachingEvaluationPresentation";
+import { ReportSummaryMetrics } from "@/entities/report/ui/ReportSummaryMetrics";
 
 export default function ReportDetailPage() {
   const { sid } = useParams();
@@ -24,7 +23,6 @@ export default function ReportDetailPage() {
   const { mutate: regenerateAiReport, isPending: isRegenerating } =
     useRegenerateAiReport(sessionId);
 
-  const s = data?.summary;
   const hasAiReport = !!data?.aiReport?.content;
   const isCoachingExperience = data?.coachingEvaluation != null ||
     routeState?.experienceMode === "COACHING_V1" || Boolean(
@@ -36,11 +34,6 @@ export default function ReportDetailPage() {
   const evaluationPresentation = data?.coachingEvaluation
     ? presentCoachingEvaluation(data.coachingEvaluation)
     : null;
-
-  const bigDistance = useMemo(
-    () => (s?.totalDistance ? (s.totalDistance / 1000).toFixed(2) : "-"),
-    [s?.totalDistance],
-  );
 
   if (isLoading) return <div className="p-4">불러오는 중…</div>;
   if (isError || !data) return <div className="p-4 text-red-600">기록을 불러오지 못했습니다.</div>;
@@ -57,43 +50,19 @@ export default function ReportDetailPage() {
           <span className="rounded-full border px-2 py-1 text-xs">
             {data.type === "ENTRY" ? "기지 잠입" : "에너지"}
           </span>
-          <div className="text-4xl font-bold">
-            {bigDistance}
-            <span className="text-2xl">km</span>
-          </div>
+          <ReportSummaryMetrics summary={data.summary} />
         </div>
         
       </div>
 
-      <div className="mt-4 grid grid-cols-3 gap-3 border-t pt-3 text-sm">
-        <div>
-          <div className="text-gray-500">평균 페이스</div>
-          <div className="font-medium">{formatPace(s?.avgPace)}</div>
-        </div>
-        <div>
-          <div className="text-gray-500">시간</div>
-          <div className="font-medium">{formatDuration(s?.duration)}</div>
-        </div>
-        <div>
-          <div className="text-gray-500">칼로리</div>
-          <div className="font-medium">{s?.totalCalories ?? "-"}</div>
-        </div>
-        <div>
-          <div className="text-gray-500">고도 상승</div>
-          <div className="font-medium">{s?.elevation ?? 0}</div>
-        </div>
-        <div>
-          <div className="text-gray-500">평균 심박</div>
-          <div className="font-medium">{s?.avgHeartRate ?? 0}</div>
-        </div>
-        <div>
-          <div className="text-gray-500">케이던스</div>
-          <div className="font-medium">{s?.avgCadence ?? 0}</div>
-        </div>
-      </div>
-
       <div className="mt-4">
-        <ReportRouteMap geojson={data.route?.geojson} height={260} />
+        {data.route?.geojson ? (
+          <ReportRouteMap geojson={data.route.geojson} height={260} />
+        ) : (
+          <div className="flex h-[260px] items-center justify-center rounded border text-sm text-gray-500">
+            경로 측정 안 됨
+          </div>
+        )}
       </div>
 
       {evaluationPresentation && (

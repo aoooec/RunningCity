@@ -17,14 +17,14 @@ export interface PhoneFinishPayload {
   startTime: number;
   endTime: number;
   summary: {
-    totalSteps: number;
-    totalDistance: number;
-    totalCalories: number;
-    avgHeartRate: number;
+    totalSteps: number | null;
+    totalDistance: number | null;
+    totalCalories: number | null;
+    avgHeartRate: number | null;
     duration: number;
-    avgCadence: number;
-    avgPace: number;
-    elevation: number;
+    avgCadence: number | null;
+    avgPace: number | null;
+    elevation: number | null;
   };
   cadenceRecords: { seq: number; cadence: number; createdAt: number }[];
   heartRateRecords: { seq: number; heartRate: number; createdAt: number }[];
