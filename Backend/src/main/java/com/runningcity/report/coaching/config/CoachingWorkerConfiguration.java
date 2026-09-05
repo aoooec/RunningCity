@@ -116,7 +116,7 @@ public class CoachingWorkerConfiguration {
         );
         return new AiJobWorker(
                 properties.getWorkerId(), claimRepository, attemptService,
-                retryPolicy, modelPort, properties.getProviderTimeout(),
+                retryPolicy, modelPort, properties.getProviderAttemptDeadline(),
                 properties.getLeaseDuration(), AiJobWorker.ClaimScope.COACHING,
                 clock, callExecutor
         );

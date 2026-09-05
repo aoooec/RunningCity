@@ -11,8 +11,11 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 
 class CoachingWorkerConfigurationTest {
@@ -27,6 +30,26 @@ class CoachingWorkerConfigurationTest {
             assertThat(context).doesNotHaveBean(AiJobWorker.class);
             assertThat(context).doesNotHaveBean(AiModelPort.class);
         });
+    }
+
+    @Test
+    void defaultTimeoutsKeepTransportInsideAttemptAndLeaseBoundaries() {
+        CoachingWorkerProperties properties = new CoachingWorkerProperties();
+
+        properties.validateWorker();
+
+        assertEquals(Duration.ofSeconds(5), properties.getProviderConnectTimeout());
+        assertEquals(Duration.ofSeconds(90), properties.getProviderReadTimeout());
+        assertEquals(Duration.ofSeconds(100), properties.getProviderAttemptDeadline());
+        assertEquals(Duration.ofSeconds(120), properties.getLeaseDuration());
+    }
+
+    @Test
+    void invalidTimeoutOrderFailsClosed() {
+        CoachingWorkerProperties properties = new CoachingWorkerProperties();
+        properties.setProviderReadTimeout(Duration.ofSeconds(5));
+
+        assertThrows(IllegalStateException.class, properties::validateWorker);
     }
 
     @Test

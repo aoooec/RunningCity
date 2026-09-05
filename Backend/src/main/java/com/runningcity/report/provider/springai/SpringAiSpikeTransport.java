@@ -53,6 +53,16 @@ public final class SpringAiSpikeTransport implements ProviderTransport {
             String modelName,
             Duration timeout
     ) {
+        return loopbackOnly(baseUrl, apiKey, modelName, timeout, timeout);
+    }
+
+    public static SpringAiSpikeTransport loopbackOnly(
+            String baseUrl,
+            String apiKey,
+            String modelName,
+            Duration connectTimeout,
+            Duration readTimeout
+    ) {
         requireLoopback(baseUrl);
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalArgumentException("dummy API key required");
@@ -60,17 +70,16 @@ public final class SpringAiSpikeTransport implements ProviderTransport {
         if (modelName == null || modelName.isBlank()) {
             throw new IllegalArgumentException("model name required");
         }
-        if (timeout == null || timeout.isNegative() || timeout.isZero()) {
-            throw new IllegalArgumentException("positive timeout required");
-        }
+        requirePositive(connectTimeout, "connect timeout");
+        requirePositive(readTimeout, "read timeout");
 
         ProviderFailureNormalizer normalizer = new ProviderFailureNormalizer();
         HttpClient httpClient = HttpClient.newBuilder()
-                .connectTimeout(timeout)
+                .connectTimeout(connectTimeout)
                 .followRedirects(HttpClient.Redirect.NEVER)
                 .build();
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
-        requestFactory.setReadTimeout(timeout);
+        requestFactory.setReadTimeout(readTimeout);
         RestClient.Builder restClient = RestClient.builder().requestFactory(requestFactory);
         OpenAiApi api = OpenAiApi.builder()
                 .baseUrl(baseUrl)
@@ -88,6 +97,12 @@ public final class SpringAiSpikeTransport implements ProviderTransport {
                 .retryTemplate(noRetry)
                 .build();
         return new SpringAiSpikeTransport(model, modelName, normalizer);
+    }
+
+    private static void requirePositive(Duration value, String name) {
+        if (value == null || value.isNegative() || value.isZero()) {
+            throw new IllegalArgumentException("positive " + name + " required");
+        }
     }
 
     @Override

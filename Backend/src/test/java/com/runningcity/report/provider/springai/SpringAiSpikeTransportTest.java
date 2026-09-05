@@ -171,7 +171,7 @@ class SpringAiSpikeTransportTest {
     }
 
     @Test
-    void coupledTenSecondBaselineMisclassifiesASlowSuccessfulResponseAsTimeout()
+    void splitReadTimeoutAllowsTheSameSlowSuccessfulResponse()
             throws Exception {
         try (LoopbackOpenAiFakeServer server = new LoopbackOpenAiFakeServer(
                 LoopbackOpenAiFakeServer.ApiFamily.CHAT_COMPLETIONS
@@ -179,10 +179,17 @@ class SpringAiSpikeTransportTest {
             server.use(LoopbackOpenAiFakeServer.Scenario.delayed(
                     validReportOnly(), Duration.ofSeconds(11)
             ));
-            ProviderCoachingGateway gateway = gateway(server, Duration.ofSeconds(10));
+            ProviderCoachingGateway gateway = new ProviderCoachingGateway(
+                    SpringAiSpikeTransport.loopbackOnly(
+                            server.origin(), API_KEY_CANARY, "gpt-fake",
+                            Duration.ofSeconds(5), Duration.ofSeconds(90)
+                    )
+            );
 
-            expectFailure(gateway, reportOnlyInput(), "TRANSPORT_TIMEOUT");
+            ProviderCoachingResult result = gateway.generate(reportOnlyInput(), PROMPT_CANARY);
 
+            assertEquals(RunCoachingOutputV1.ResultKind.REPORT_ONLY,
+                    result.output().output().resultKind());
             assertEquals(1, server.calls());
         }
     }

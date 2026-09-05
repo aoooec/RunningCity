@@ -10,8 +10,10 @@ import java.util.List;
 public class CoachingWorkerProperties {
     private boolean enabled;
     private int maxAttempts = 3;
-    private Duration providerTimeout = Duration.ofSeconds(10);
-    private Duration leaseDuration = Duration.ofSeconds(30);
+    private Duration providerConnectTimeout = Duration.ofSeconds(5);
+    private Duration providerReadTimeout = Duration.ofSeconds(90);
+    private Duration providerAttemptDeadline = Duration.ofSeconds(100);
+    private Duration leaseDuration = Duration.ofSeconds(120);
     private Duration pollInterval = Duration.ofSeconds(30);
     private List<Duration> backoff = new ArrayList<>(List.of(
             Duration.ofSeconds(30),
@@ -35,12 +37,28 @@ public class CoachingWorkerProperties {
         this.maxAttempts = maxAttempts;
     }
 
-    public Duration getProviderTimeout() {
-        return providerTimeout;
+    public Duration getProviderConnectTimeout() {
+        return providerConnectTimeout;
     }
 
-    public void setProviderTimeout(Duration providerTimeout) {
-        this.providerTimeout = providerTimeout;
+    public void setProviderConnectTimeout(Duration providerConnectTimeout) {
+        this.providerConnectTimeout = providerConnectTimeout;
+    }
+
+    public Duration getProviderReadTimeout() {
+        return providerReadTimeout;
+    }
+
+    public void setProviderReadTimeout(Duration providerReadTimeout) {
+        this.providerReadTimeout = providerReadTimeout;
+    }
+
+    public Duration getProviderAttemptDeadline() {
+        return providerAttemptDeadline;
+    }
+
+    public void setProviderAttemptDeadline(Duration providerAttemptDeadline) {
+        this.providerAttemptDeadline = providerAttemptDeadline;
     }
 
     public Duration getLeaseDuration() {
@@ -83,7 +101,9 @@ public class CoachingWorkerProperties {
 
     public void validateWorker() {
         validateJobCreation();
-        requirePositive(providerTimeout, "provider-timeout");
+        requirePositive(providerConnectTimeout, "provider-connect-timeout");
+        requirePositive(providerReadTimeout, "provider-read-timeout");
+        requirePositive(providerAttemptDeadline, "provider-attempt-deadline");
         requirePositive(leaseDuration, "lease-duration");
         requirePositive(pollInterval, "poll-interval");
         if (workerId == null || workerId.isBlank()) {
@@ -94,6 +114,13 @@ public class CoachingWorkerProperties {
                 || value.isZero() || value.isNegative())) {
             throw new IllegalStateException(
                     "coaching backoff must cover every retryable attempt"
+            );
+        }
+        if (providerConnectTimeout.compareTo(providerReadTimeout) >= 0
+                || providerReadTimeout.compareTo(providerAttemptDeadline) >= 0
+                || providerAttemptDeadline.compareTo(leaseDuration) >= 0) {
+            throw new IllegalStateException(
+                    "coaching timeouts must satisfy connect < read < attempt < lease"
             );
         }
     }
