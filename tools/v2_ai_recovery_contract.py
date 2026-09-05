@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
+import base64
 import json
 import os
 from pathlib import Path
@@ -50,11 +52,18 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
-def request(url: str, method: str = "GET", payload: object | None = None) -> tuple[int, object]:
+def request(
+    url: str,
+    method: str = "GET",
+    payload: object | None = None,
+    bearer: str | None = None,
+) -> tuple[int, object]:
     body = None if payload is None else json.dumps(payload, separators=(",", ":")).encode()
     req = urllib.request.Request(url, data=body, method=method)
     if body is not None:
         req.add_header("Content-Type", "application/json")
+    if bearer is not None:
+        req.add_header("Authorization", f"Bearer {bearer}")
     try:
         with urllib.request.urlopen(req, timeout=5) as response:
             data = response.read()
@@ -150,6 +159,22 @@ def seed_user(container: str, password: str, nonce: str) -> int:
     return int(psql(container, password, sql))
 
 
+def synthetic_access_token(user_id: int, issuer: str, secret_base64: str) -> str:
+    def segment(value: object) -> str:
+        encoded = json.dumps(value, separators=(",", ":"), sort_keys=True).encode()
+        return base64.urlsafe_b64encode(encoded).rstrip(b"=").decode()
+
+    now = int(time.time())
+    unsigned = ".".join((
+        segment({"alg": "HS256", "typ": "JWT"}),
+        segment({"exp": now + 600, "iat": now, "iss": issuer, "sub": str(user_id)}),
+    ))
+    signature = hmac.new(
+        base64.b64decode(secret_base64), unsigned.encode(), hashlib.sha256
+    ).digest()
+    return unsigned + "." + base64.urlsafe_b64encode(signature).rstrip(b"=").decode()
+
+
 CREATE = {"baseId": None, "deviceType": "PHONE", "type": "NORMAL"}
 FINISH = {
     "startTime": 946771200000, "endTime": 946773000000,
@@ -171,15 +196,15 @@ def finish_payload(session_id: int) -> dict[str, object]:
     return {**FINISH, "clientSecretKey": f"synthetic-contract-key-{session_id}"}
 
 
-def finish_run(port: int, user_id: int) -> tuple[int, object]:
+def finish_run(port: int, user_id: int, bearer: str) -> tuple[int, object]:
     status, created = request(f"http://127.0.0.1:{port}/api/v1/sessions?userId={user_id}",
-                              "POST", CREATE)
+                              "POST", CREATE, bearer)
     if status != 201:
         raise Stop(f"CREATE_FAILED:{status}")
     session_id = int(created["data"]["sessionId"])
     status, finished = request(
         f"http://127.0.0.1:{port}/api/v1/sessions/{session_id}/finish?userId={user_id}",
-        "POST", finish_payload(session_id),
+        "POST", finish_payload(session_id), bearer,
     )
     if status != 200:
         raise Stop(f"FINISH_FAILED:{status}")
@@ -188,7 +213,8 @@ def finish_run(port: int, user_id: int) -> tuple[int, object]:
 
 def start_backend(tree: Path, classpath: str, port: int, provider_port: int,
                   db_port: int, redis_port: int, password: str, profile: str,
-                  log_path: Path, overrides: dict[str, str] | None = None) -> tuple[subprocess.Popen, object]:
+                  log_path: Path, auth: dict[str, str],
+                  overrides: dict[str, str] | None = None) -> tuple[subprocess.Popen, object]:
     env = os.environ.copy()
     env.update({
         "DB_URL": f"jdbc:postgresql://127.0.0.1:{db_port}/runningcity",
@@ -199,6 +225,7 @@ def start_backend(tree: Path, classpath: str, port: int, provider_port: int,
         "CONTRACT_PROVIDER_URL": f"http://127.0.0.1:{provider_port}/generate",
         "SPRING_MAIN_BANNER_MODE": "off",
     })
+    env.update(auth)
     if overrides:
         env.update(overrides)
     common = tree / "Backend/src/test/resources/ai-recovery-contract/common.properties"
@@ -234,6 +261,14 @@ def main() -> int:
     events: list[dict[str, object]] = []
     password = secrets.token_urlsafe(24)
     REDACTIONS.add(password)
+    jwt_issuer = "https://ai-recovery.contract.invalid"
+    jwt_secret_base64 = base64.b64encode(secrets.token_bytes(32)).decode()
+    REDACTIONS.add(jwt_secret_base64)
+    auth = {
+        "JWT_ISSUER": jwt_issuer,
+        "JWT_SECRET_BASE64": jwt_secret_base64,
+        "JWT_ACCESS_TOKEN_TTL": "10m",
+    }
     nonce = uuid.uuid4().hex[:10]
     database, redis = f"rcv2-ai-db-{nonce}", f"rcv2-ai-redis-{nonce}"
     network = f"rcv2-ai-net-{nonce}"
@@ -278,11 +313,12 @@ def main() -> int:
             classpath = gradle.splitlines()[-1]
             db_port, redis_port = docker_port(database, "5432/tcp"), docker_port(redis, "6379/tcp")
             user_id = seed_user(database, password, nonce)
+            bearer = synthetic_access_token(user_id, jwt_issuer, jwt_secret_base64)
             port1 = free_port()
             backend1, _ = start_backend(tree, classpath, port1, provider_port, db_port,
                                         redis_port, password, "process-1-stall",
-                                        raw / "backend-1.log")
-            session_id, _ = finish_run(port1, user_id)
+                                        raw / "backend-1.log", auth)
+            session_id, _ = finish_run(port1, user_id, bearer)
             wait(lambda: request(f"http://127.0.0.1:{provider_port}/state")[1],
                  lambda x: x["started"] == 1 and x["active"] == 1, 10,
                  "FIRST_CALL_NOT_DURABLE")
@@ -296,7 +332,7 @@ def main() -> int:
             port2 = free_port()
             backend2, _ = start_backend(tree, classpath, port2, provider_port, db_port,
                                         redis_port, password, "process-2-success",
-                                        raw / "backend-2.log")
+                                        raw / "backend-2.log", auth)
             remaining = float(psql(database, password, f"SELECT extract(epoch FROM (lease_expires_at-CURRENT_TIMESTAMP)) FROM ai_generation_job WHERE session_id={session_id}"))
             if remaining < 3:
                 raise Stop("INSUFFICIENT_PRE_EXPIRY_SAFETY_MARGIN")
@@ -327,14 +363,14 @@ def main() -> int:
             short_port = free_port()
             short_backend, _ = start_backend(
                 tree, classpath, short_port, provider_port, db_port, redis_port, password,
-                "process-2-success", raw / "backend-short.log",
+                "process-2-success", raw / "backend-short.log", auth,
                 {"CONTRACT_WORKER_ID": "contract-short", "CONTRACT_MAX_ATTEMPTS": "3",
                  "CONTRACT_POLL_INTERVAL": "100ms", "CONTRACT_BACKOFF_1": "200ms",
                  "CONTRACT_BACKOFF_2": "400ms",
                  "SPRING_APPLICATION_JSON": json.dumps({"runningcity":{"ai":{"recovery":{
                      "worker-id":"contract-short","provider-timeout":"250ms","lease-duration":"2s"}}}})},
             )
-            timeout_session, _ = finish_run(short_port, user_id)
+            timeout_session, _ = finish_run(short_port, user_id, bearer)
             timeout_final = wait(lambda: db_snapshot(database, password, timeout_session),
                                  lambda x: x["state"] == "SUCCEEDED", 12,
                                  "TIMEOUT_EXECUTOR_DID_NOT_RECOVER")
@@ -342,18 +378,18 @@ def main() -> int:
                 raise Stop("TIMEOUT_ATTEMPT_BOUND_MISMATCH")
             events.append({"scenario": "timeout_then_success", "final": timeout_final})
 
-            blank_session, _ = finish_run(short_port, user_id)
+            blank_session, _ = finish_run(short_port, user_id, bearer)
             blank = wait(lambda: db_snapshot(database, password, blank_session),
                          lambda x: x["state"] == "FAILED_FINAL", 8, "BLANK_FINAL_TIMEOUT")
             events.append({"scenario": "blank", "final": blank})
-            retry_session, _ = finish_run(short_port, user_id)
+            retry_session, _ = finish_run(short_port, user_id, bearer)
             retry_final = wait(lambda: db_snapshot(database, password, retry_session),
                                lambda x: x["state"] == "FAILED_FINAL", 10,
                                "RETRY_EXHAUSTION_TIMEOUT")
             if retry_final["attempt_count"] != 3:
                 raise Stop("RETRY_NOT_BOUNDED")
             events.append({"scenario": "retry_exhaustion", "final": retry_final})
-            permanent_session, _ = finish_run(short_port, user_id)
+            permanent_session, _ = finish_run(short_port, user_id, bearer)
             permanent = wait(lambda: db_snapshot(database, password, permanent_session),
                              lambda x: x["state"] == "FAILED_FINAL", 8,
                              "PERMANENT_FINAL_TIMEOUT")
