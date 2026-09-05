@@ -10,14 +10,14 @@ data class PhoneTerminalResult(
     val gpsPoints: List<GpsPoint>
 ) {
     data class Summary(
-        val totalSteps: Int,
-        val totalDistance: Double,
-        val totalCalories: Int,
-        val avgHeartRate: Int,
+        val totalSteps: Int?,
+        val totalDistance: Double?,
+        val totalCalories: Int?,
+        val avgHeartRate: Int?,
         val duration: Int,
-        val avgCadence: Int,
-        val avgPace: Int,
-        val elevation: Double
+        val avgCadence: Int?,
+        val avgPace: Int?,
+        val elevation: Double?
     )
 
     data class CadenceRecord(val seq: Int, val cadence: Double, val createdAt: Long)

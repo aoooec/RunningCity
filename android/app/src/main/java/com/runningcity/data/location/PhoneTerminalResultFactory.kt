@@ -10,10 +10,6 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-class InsufficientTerminalLocationException : IllegalStateException(
-    "At least one GPS point is required to finish a phone run"
-)
-
 object PhoneTerminalResultFactory {
     fun create(
         startedAt: Long,
@@ -21,31 +17,39 @@ object PhoneTerminalResultFactory {
         locations: List<LocationDto>,
         clientSecretKey: String = UUID.randomUUID().toString()
     ): PhoneTerminalResult {
-        if (locations.isEmpty()) throw InsufficientTerminalLocationException()
         val ordered = locations.sortedBy { it.timestamp }
         val safeEnd = max(endedAt, startedAt + 1L)
-        val distanceMetres = ordered.zipWithNext { first, second -> distance(first, second) }.sum()
+        val hasRouteEvidence = ordered.size >= 2
+        val distanceMetres = if (hasRouteEvidence) {
+            ordered.zipWithNext { first, second -> distance(first, second) }.sum()
+        } else {
+            null
+        }
         val durationSeconds = max(1L, (safeEnd - startedAt) / 1_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        val pace = if (distanceMetres > 0.0) {
+        val pace = if (distanceMetres != null && distanceMetres > 0.0) {
             (durationSeconds / (distanceMetres / 1_000.0)).roundToInt().coerceAtLeast(0)
         } else {
-            0
+            null
         }
-        val elevationGain = ordered.zipWithNext { first, second ->
-            (second.altitude - first.altitude).coerceAtLeast(0.0)
-        }.sum()
+        val elevationGain = if (hasRouteEvidence) {
+            ordered.zipWithNext { first, second ->
+                (second.altitude - first.altitude).coerceAtLeast(0.0)
+            }.sum()
+        } else {
+            null
+        }
 
         return PhoneTerminalResult(
             clientSecretKey = clientSecretKey,
             startTime = startedAt,
             endTime = safeEnd,
             summary = PhoneTerminalResult.Summary(
-                totalSteps = 0,
+                totalSteps = null,
                 totalDistance = distanceMetres,
-                totalCalories = 0,
-                avgHeartRate = 0,
+                totalCalories = null,
+                avgHeartRate = null,
                 duration = durationSeconds,
-                avgCadence = 0,
+                avgCadence = null,
                 avgPace = pace,
                 elevation = elevationGain
             ),
