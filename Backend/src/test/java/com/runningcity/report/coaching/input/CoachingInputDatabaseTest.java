@@ -1,8 +1,13 @@
 package com.runningcity.report.coaching.input;
 
+import com.runningcity.global.exception.BaseException;
+import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.coaching.readiness.CoachingReadinessActivator;
 import com.runningcity.report.coaching.readiness.CoachingReadinessRepository;
 import com.runningcity.report.coaching.readiness.CoachingReadinessSourceSet;
+import com.runningcity.report.coaching.status.CoachingStatusRepository;
+import com.runningcity.report.coaching.status.CoachingStatusResponse;
+import com.runningcity.report.coaching.status.CoachingStatusService;
 import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
 import com.runningcity.report.coaching.output.ValidatedCoachingOutputV1;
@@ -60,10 +65,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class CoachingInputDatabaseTest {
 
@@ -260,6 +266,108 @@ class CoachingInputDatabaseTest {
                     SELECT count(*) FROM ai_generation_job
                     WHERE session_id = :session AND job_type = 'RUN_COACHING_V1' AND state = 'PENDING'
                     """).param("session", source.currentSessionId()).query(Long.class).single());
+        }
+    }
+
+    @Test
+    void statusIsOwnerScopedAndExposesOnlyPublicRetryTiming() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            long stranger = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            long inputId = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
+            fixture.coachingJob(owner, source.currentSessionId(), inputId, 3);
+            CoachingStatusService service = new CoachingStatusService(
+                    new CoachingStatusRepository(fixture.jdbc)
+            );
+
+            CoachingStatusResponse pending = service.get(owner, source.currentSessionId());
+            assertEquals("PENDING", pending.status().name());
+            assertFalse(pending.retryAllowed());
+            assertNull(pending.retryAvailableAt());
+
+            BaseException hidden = assertThrows(
+                    BaseException.class,
+                    () -> service.get(stranger, source.currentSessionId())
+            );
+            assertEquals(CommonResponseCode.NOT_FOUND, hidden.getResponseCode());
+            BaseException hiddenRetry = assertThrows(
+                    BaseException.class,
+                    () -> service.retry(stranger, source.currentSessionId())
+            );
+            assertEquals(CommonResponseCode.NOT_FOUND, hiddenRetry.getResponseCode());
+
+            fixture.retryable(source.currentSessionId(), 1, 3, "1 hour");
+            CoachingStatusResponse future = service.get(owner, source.currentSessionId());
+            assertEquals("FAILED_RETRYABLE", future.status().name());
+            assertFalse(future.retryAllowed());
+            assertNotNull(future.retryAvailableAt());
+
+            fixture.retryable(source.currentSessionId(), 1, 3, "-1 second");
+            CoachingStatusResponse due = service.get(owner, source.currentSessionId());
+            assertTrue(due.retryAllowed());
+            assertNotNull(due.retryAvailableAt());
+
+            fixture.retryable(source.currentSessionId(), 3, 3, "-1 second");
+            CoachingStatusResponse exhausted = service.get(owner, source.currentSessionId());
+            assertFalse(exhausted.retryAllowed());
+            assertNull(exhausted.retryAvailableAt());
+        }
+    }
+
+    @Test
+    void concurrentRetryTransitionsExistingFrozenJobOnceWithoutResetOrInsertion()
+            throws Exception {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            long inputId = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
+            long jobId = fixture.coachingJob(owner, source.currentSessionId(), inputId, 3);
+            fixture.retryable(source.currentSessionId(), 1, 3, "-1 second");
+            fixture.failedAttempt(jobId, inputId, 1);
+
+            CoachingStatusRepository repository = new CoachingStatusRepository(fixture.jdbc);
+            PlatformTransactionManager transactionManager =
+                    fixture.context.getBean(PlatformTransactionManager.class);
+            CountDownLatch ready = new CountDownLatch(2);
+            CountDownLatch start = new CountDownLatch(1);
+            Future<Integer> first = executor.submit(() -> fixture.transactionalRetry(
+                    transactionManager, repository, owner, source.currentSessionId(), ready, start
+            ));
+            Future<Integer> second = executor.submit(() -> fixture.transactionalRetry(
+                    transactionManager, repository, owner, source.currentSessionId(), ready, start
+            ));
+            assertTrue(ready.await(2, TimeUnit.SECONDS));
+            start.countDown();
+
+            assertEquals(1, first.get(5, TimeUnit.SECONDS) + second.get(5, TimeUnit.SECONDS));
+            assertEquals("PENDING", fixture.jobState(jobId));
+            assertEquals(inputId, fixture.jobInputId(jobId));
+            assertEquals(1, fixture.jobAttemptCount(jobId));
+            assertEquals(1L, fixture.inputCount(source.currentSessionId()));
+            assertEquals(1L, fixture.attemptCount(jobId));
+            assertEquals(0, repository.retryOwnedDue(owner, source.currentSessionId()));
+        }
+    }
+
+    @Test
+    void retryLeavesFutureAndNonRetryableStatesUnchanged() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            long inputId = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
+            long jobId = fixture.coachingJob(owner, source.currentSessionId(), inputId, 3);
+            CoachingStatusRepository repository = new CoachingStatusRepository(fixture.jdbc);
+
+            fixture.retryable(source.currentSessionId(), 1, 3, "1 hour");
+            assertEquals(0, repository.retryOwnedDue(owner, source.currentSessionId()));
+            assertEquals("FAILED_RETRYABLE", fixture.jobState(jobId));
+
+            for (String state : List.of("PENDING", "PROCESSING", "SUCCEEDED", "FAILED_FINAL")) {
+                fixture.jobState(jobId, state);
+                assertEquals(0, repository.retryOwnedDue(owner, source.currentSessionId()));
+                assertEquals(state, fixture.jobState(jobId));
+            }
         }
     }
 
@@ -553,6 +661,115 @@ class CoachingInputDatabaseTest {
         private long inputCount(long session) {
             return jdbc.sql("SELECT count(*) FROM ai_generation_input WHERE session_id = :session")
                     .param("session", session).query(Long.class).single();
+        }
+
+        private long coachingJob(long owner, long session, long input, int maxAttempts) {
+            return jdbc.sql("""
+                    INSERT INTO ai_generation_job (
+                        user_id, session_id, input_id, job_type, state, max_attempts
+                    ) VALUES (
+                        :owner, :session, :input, 'RUN_COACHING_V1', 'PENDING', :maxAttempts
+                    ) RETURNING job_id
+                    """)
+                    .param("owner", owner)
+                    .param("session", session)
+                    .param("input", input)
+                    .param("maxAttempts", maxAttempts)
+                    .query(Long.class)
+                    .single();
+        }
+
+        private void retryable(long session, int attemptCount, int maxAttempts, String interval) {
+            jdbc.sql("""
+                    UPDATE ai_generation_job
+                       SET state = 'FAILED_RETRYABLE',
+                           attempt_count = :attemptCount,
+                           max_attempts = :maxAttempts,
+                           next_attempt_at = CURRENT_TIMESTAMP + CAST(:interval AS interval),
+                           last_error_code = 'PROVIDER_5XX',
+                           lease_owner = NULL,
+                           lease_expires_at = NULL,
+                           completed_at = NULL
+                     WHERE session_id = :session
+                       AND job_type = 'RUN_COACHING_V1'
+                    """)
+                    .param("attemptCount", attemptCount)
+                    .param("maxAttempts", maxAttempts)
+                    .param("interval", interval)
+                    .param("session", session)
+                    .update();
+        }
+
+        private void failedAttempt(long jobId, long inputId, int attemptNo) {
+            jdbc.sql("""
+                    INSERT INTO ai_generation_attempt (
+                        job_id, input_id, attempt_no, input_schema_version,
+                        input_sha256, worker_id, provider_call_count,
+                        outcome, error_code, started_at, finished_at
+                    )
+                    SELECT :jobId, :inputId, :attemptNo, input.schema_version,
+                           input.canonical_sha256, 'manual-retry-test', 0,
+                           'FAILED_RETRYABLE', 'PROVIDER_5XX',
+                           CURRENT_TIMESTAMP - INTERVAL '1 second', CURRENT_TIMESTAMP
+                    FROM ai_generation_input input
+                    WHERE input.input_id = :inputId
+                    """)
+                    .param("jobId", jobId)
+                    .param("inputId", inputId)
+                    .param("attemptNo", attemptNo)
+                    .update();
+        }
+
+        private int transactionalRetry(
+                PlatformTransactionManager transactionManager,
+                CoachingStatusRepository repository,
+                long owner,
+                long session,
+                CountDownLatch ready,
+                CountDownLatch start
+        ) {
+            ready.countDown();
+            await(start);
+            return new TransactionTemplate(transactionManager).execute(
+                    status -> repository.retryOwnedDue(owner, session)
+            );
+        }
+
+        private String jobState(long jobId) {
+            return jdbc.sql("SELECT state FROM ai_generation_job WHERE job_id = :jobId")
+                    .param("jobId", jobId).query(String.class).single();
+        }
+
+        private void jobState(long jobId, String state) {
+            jdbc.sql("""
+                    UPDATE ai_generation_job
+                       SET state = :state,
+                           next_attempt_at = NULL,
+                           lease_owner = CASE WHEN :state = 'PROCESSING'
+                                              THEN 'state-test' ELSE NULL END,
+                           lease_expires_at = CASE WHEN :state = 'PROCESSING'
+                                                  THEN CURRENT_TIMESTAMP + INTERVAL '1 minute'
+                                                  ELSE NULL END,
+                           completed_at = CASE WHEN :state IN ('SUCCEEDED', 'FAILED_FINAL')
+                                               THEN CURRENT_TIMESTAMP ELSE NULL END
+                     WHERE job_id = :jobId
+                    """)
+                    .param("state", state).param("jobId", jobId).update();
+        }
+
+        private long jobInputId(long jobId) {
+            return jdbc.sql("SELECT input_id FROM ai_generation_job WHERE job_id = :jobId")
+                    .param("jobId", jobId).query(Long.class).single();
+        }
+
+        private int jobAttemptCount(long jobId) {
+            return jdbc.sql("SELECT attempt_count FROM ai_generation_job WHERE job_id = :jobId")
+                    .param("jobId", jobId).query(Integer.class).single();
+        }
+
+        private long attemptCount(long jobId) {
+            return jdbc.sql("SELECT count(*) FROM ai_generation_attempt WHERE job_id = :jobId")
+                    .param("jobId", jobId).query(Long.class).single();
         }
 
         private String anchorState(long session) {
