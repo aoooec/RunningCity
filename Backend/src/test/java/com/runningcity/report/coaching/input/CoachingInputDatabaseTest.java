@@ -19,6 +19,10 @@ import com.runningcity.report.provider.gateway.ProviderCoachingResult;
 import com.runningcity.report.provider.gateway.ProviderResponseMetadata;
 import com.runningcity.report.provider.gateway.ProviderCoachingGateway;
 import com.runningcity.report.provider.gateway.ProviderTransportResult;
+import com.runningcity.report.provider.gateway.ProviderCallException;
+import com.runningcity.report.provider.ProviderFailure;
+import com.runningcity.report.provider.ProviderFailureCode;
+import com.runningcity.report.provider.RetryAfterObservation;
 import com.runningcity.report.coaching.provider.CoachingProviderRequestProjector;
 import com.runningcity.report.job.config.AiRecoveryProperties;
 import com.runningcity.report.job.service.AiJobRetryPolicy;
@@ -290,6 +294,41 @@ class CoachingInputDatabaseTest {
             String storedHash = fixture.jdbc.sql("SELECT provider_request_sha256 FROM ai_generation_attempt WHERE job_id=(SELECT job_id FROM ai_generation_job WHERE session_id=:session)")
                     .param("session", source.currentSessionId()).query(String.class).single();
             assertEquals(sha256(outbound[0]), storedHash);
+            assertEquals(0L, fixture.jdbc.sql("SELECT count(*) FROM run_ai_report WHERE session_id=:session")
+                    .param("session", source.currentSessionId()).query(Long.class).single());
+        }
+    }
+
+    @Test
+    void coachingProviderFailuresRetainAuditWithoutPersistingResults() {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            CoachingGenerationJobCreationService creation = new CoachingGenerationJobCreationService(
+                    fixture.jdbc, fixture.context.getBean(CoachingInputRepository.class), fixture.freezer, 2);
+            TransactionTemplate transaction = new TransactionTemplate(fixture.context.getBean(PlatformTransactionManager.class));
+            transaction.executeWithoutResult(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
+            var transport = (com.runningcity.report.provider.gateway.ProviderTransport) call -> {
+                throw new ProviderCallException(new ProviderFailure(ProviderFailureCode.HTTP_429, true,
+                        RetryAfterObservation.unavailable()));
+            };
+            AiModelPort coaching = new RunCoachingGatewayModelPort(new CanonicalRunCoachingInputResolver(),
+                    new CoachingProviderRequestProjector(), new ProviderCoachingGateway(transport));
+            AiRecoveryProperties properties = new AiRecoveryProperties();
+            properties.setMaxAttempts(2); properties.setProviderTimeout(Duration.ofSeconds(2));
+            properties.setLeaseDuration(Duration.ofSeconds(20)); properties.setBackoff(List.of(Duration.ofSeconds(1)));
+            AiJobWorker worker = new AiJobWorker("failure-db", new AiGenerationJobClaimRepository(fixture.jdbc),
+                    new AiJobAttemptService(fixture.jdbc), new AiJobRetryPolicy(properties),
+                    new AiModelTypeRouter((request, timeout) -> new AiModelResult("legacy", "unused"), coaching),
+                    properties, Clock.systemUTC(), executor);
+
+            assertEquals(AiJobWorker.RunOutcome.FAILED_RETRYABLE, worker.runOne());
+            assertEquals("FAILED_RETRYABLE", fixture.jdbc.sql("SELECT state FROM ai_generation_job WHERE session_id=:session")
+                    .param("session", source.currentSessionId()).query(String.class).single());
+            assertEquals(1L, fixture.jdbc.sql("SELECT count(*) FROM ai_generation_attempt WHERE job_id=(SELECT job_id FROM ai_generation_job WHERE session_id=:session) AND provider_request_sha256 IS NOT NULL")
+                    .param("session", source.currentSessionId()).query(Long.class).single());
+            assertEquals(0L, fixture.jdbc.sql("SELECT count(*) FROM run_coaching_generation_result WHERE input_id=(SELECT input_id FROM ai_generation_job WHERE session_id=:session)")
+                    .param("session", source.currentSessionId()).query(Long.class).single());
             assertEquals(0L, fixture.jdbc.sql("SELECT count(*) FROM run_ai_report WHERE session_id=:session")
                     .param("session", source.currentSessionId()).query(Long.class).single());
         }
