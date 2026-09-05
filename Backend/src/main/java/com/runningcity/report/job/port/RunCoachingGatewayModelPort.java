@@ -7,7 +7,6 @@ import com.runningcity.report.provider.gateway.ProviderCallException;
 import com.runningcity.report.provider.gateway.ProviderCoachingGateway;
 import com.runningcity.report.provider.gateway.ProviderCoachingResult;
 
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
@@ -30,30 +29,36 @@ public final class RunCoachingGatewayModelPort implements AiModelPort {
 
     @Override
     public AiModelResult generate(AiModelRequest request, Duration timeout) {
-        if (!"RUN_COACHING_V1".equals(request.inputKind())) {
-            throw new AiModelFailure(AiModelFailure.Kind.PERMANENT);
-        }
-        try {
-            RunCoachingInputV1 input = resolver.resolve(request);
-            String prompt = new String(projector.project(input).utf8(), StandardCharsets.UTF_8);
-            ProviderCoachingResult result = gateway.generate(input, prompt);
-            String model = result.metadata().model() == null ? "spring-ai-openai" : result.metadata().model();
-            return AiModelResult.coaching(model, result);
-        } catch (ProviderCallException failure) {
-            throw map(failure.failure().code());
-        }
+        return prepare(request).execute(timeout);
     }
 
     @Override
-    public Optional<AiProviderRequestAudit> requestAudit(AiModelRequest request) {
+    public AiPreparedCall prepare(AiModelRequest request) {
         if (!"RUN_COACHING_V1".equals(request.inputKind())) {
             throw new AiModelFailure(AiModelFailure.Kind.PERMANENT);
         }
         RunCoachingInputV1 input = resolver.resolve(request);
         var projected = projector.project(input);
-        return Optional.of(new AiProviderRequestAudit(
-                projected.schemaVersion(), projected.promptVersion(), projected.sha256()
-        ));
+        AiProviderRequestAudit audit = new AiProviderRequestAudit(
+                projected.schemaVersion(), projected.promptVersion(), projected.sha256());
+        return new AiPreparedCall() {
+            @Override public Optional<AiProviderRequestAudit> audit() { return Optional.of(audit); }
+            @Override public AiModelResult execute(Duration timeout) {
+                try {
+                    ProviderCoachingResult result = gateway.generate(input,
+                            new String(projected.utf8(), java.nio.charset.StandardCharsets.UTF_8));
+                    String model = result.metadata().model() == null ? "spring-ai-openai" : result.metadata().model();
+                    return AiModelResult.coaching(model, result);
+                } catch (ProviderCallException failure) {
+                    throw map(failure.failure().code());
+                }
+            }
+        };
+    }
+
+    @Override
+    public Optional<AiProviderRequestAudit> requestAudit(AiModelRequest request) {
+        return prepare(request).audit();
     }
 
     private AiModelFailure map(ProviderFailureCode code) {

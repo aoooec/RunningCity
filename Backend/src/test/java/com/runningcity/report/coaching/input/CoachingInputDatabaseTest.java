@@ -7,12 +7,22 @@ import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
 import com.runningcity.report.coaching.output.ValidatedCoachingOutputV1;
 import com.runningcity.report.job.port.AiModelResult;
+import com.runningcity.report.job.port.AiModelPort;
+import com.runningcity.report.job.port.AiModelTypeRouter;
+import com.runningcity.report.job.port.CanonicalRunCoachingInputResolver;
+import com.runningcity.report.job.port.RunCoachingGatewayModelPort;
 import com.runningcity.report.job.port.AiProviderRequestAudit;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import com.runningcity.report.job.service.AiJobAttemptService;
 import com.runningcity.report.job.service.CoachingGenerationJobCreationService;
 import com.runningcity.report.provider.gateway.ProviderCoachingResult;
 import com.runningcity.report.provider.gateway.ProviderResponseMetadata;
+import com.runningcity.report.provider.gateway.ProviderCoachingGateway;
+import com.runningcity.report.provider.gateway.ProviderTransportResult;
+import com.runningcity.report.coaching.provider.CoachingProviderRequestProjector;
+import com.runningcity.report.job.config.AiRecoveryProperties;
+import com.runningcity.report.job.service.AiJobRetryPolicy;
+import com.runningcity.report.job.service.AiJobWorker;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
@@ -27,6 +37,8 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 
 import javax.sql.DataSource;
 import java.time.Instant;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
@@ -227,6 +239,44 @@ class CoachingInputDatabaseTest {
                     SELECT count(*) FROM ai_generation_job
                     WHERE session_id = :session AND job_type = 'RUN_COACHING_V1' AND state = 'PENDING'
                     """).param("session", source.currentSessionId()).query(Long.class).single());
+        }
+    }
+
+    @Test
+    void workerConnectsFrozenInputToOneAuditedStructuredCoachingResult() {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            CoachingGenerationJobCreationService creation = new CoachingGenerationJobCreationService(
+                    fixture.jdbc, fixture.context.getBean(CoachingInputRepository.class), fixture.freezer, 2
+            );
+            TransactionTemplate transaction = new TransactionTemplate(fixture.context.getBean(PlatformTransactionManager.class));
+            transaction.executeWithoutResult(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
+            String[] outbound = new String[1];
+            var transport = (com.runningcity.report.provider.gateway.ProviderTransport) call -> {
+                outbound[0] = call.prompt();
+                String body = "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"요약\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{\"metric\":\"DISTANCE\",\"operator\":\"GTE\",\"unit\":\"METRES\",\"target_metres\":5000,\"reason\":\"범위 내 목표\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\",\"PRIOR_DISTANCE_ANCHOR\"]}}";
+                return new ProviderTransportResult(body.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                        new ProviderResponseMetadata("fake", null, 1L, 2L, 3L, 4L));
+            };
+            AiModelPort coaching = new RunCoachingGatewayModelPort(new CanonicalRunCoachingInputResolver(),
+                    new CoachingProviderRequestProjector(), new ProviderCoachingGateway(transport));
+            AiModelPort legacy = (request, timeout) -> { throw new AssertionError("legacy route used"); };
+            AiRecoveryProperties properties = new AiRecoveryProperties();
+            properties.setMaxAttempts(2); properties.setProviderTimeout(Duration.ofSeconds(2));
+            properties.setLeaseDuration(Duration.ofSeconds(20)); properties.setBackoff(List.of(Duration.ofSeconds(1)));
+            AiJobWorker worker = new AiJobWorker("connected-db", new AiGenerationJobClaimRepository(fixture.jdbc),
+                    new AiJobAttemptService(fixture.jdbc), new AiJobRetryPolicy(properties),
+                    new AiModelTypeRouter(legacy, coaching), properties, Clock.systemUTC(), executor);
+
+            assertEquals(AiJobWorker.RunOutcome.SUCCEEDED, worker.runOne());
+            assertEquals(1L, fixture.jdbc.sql("SELECT count(*) FROM run_coaching_generation_result WHERE input_id = (SELECT input_id FROM ai_generation_job WHERE session_id=:session)")
+                    .param("session", source.currentSessionId()).query(Long.class).single());
+            String storedHash = fixture.jdbc.sql("SELECT provider_request_sha256 FROM ai_generation_attempt WHERE job_id=(SELECT job_id FROM ai_generation_job WHERE session_id=:session)")
+                    .param("session", source.currentSessionId()).query(String.class).single();
+            assertEquals(sha256(outbound[0]), storedHash);
+            assertEquals(0L, fixture.jdbc.sql("SELECT count(*) FROM run_ai_report WHERE session_id=:session")
+                    .param("session", source.currentSessionId()).query(Long.class).single());
         }
     }
 

@@ -20,6 +20,11 @@ public final class AiModelTypeRouter implements AiModelPort {
     }
 
     @Override
+    public AiPreparedCall prepare(AiModelRequest request) {
+        return route(request).prepare(request);
+    }
+
+    @Override
     public Optional<AiProviderRequestAudit> requestAudit(AiModelRequest request) {
         return route(request).requestAudit(request);
     }

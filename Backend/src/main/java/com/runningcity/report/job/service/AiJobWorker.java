@@ -7,6 +7,7 @@ import com.runningcity.report.job.port.AiModelFailure;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.port.AiModelRequest;
 import com.runningcity.report.job.port.AiModelResult;
+import com.runningcity.report.job.port.AiPreparedCall;
 import com.runningcity.report.job.port.AiProviderRequestAudit;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository.ClaimedJob;
@@ -71,15 +72,20 @@ public final class AiJobWorker {
                 claim.inputKind(), claim.schemaVersion(), claim.canonicalSha256(),
                 claim.canonicalPayload(), claim.attemptNo()
         );
+        AiPreparedCall prepared;
         AiProviderRequestAudit audit;
         try {
-            audit = modelPort.requestAudit(request).orElse(null);
+            prepared = modelPort.prepare(request);
+            audit = prepared.audit().orElse(null);
         } catch (AiModelFailure failure) {
             return finishBeforeProviderCall(claim, failure.errorCode());
         }
+        if (COACHING_INPUT_KIND.equals(claim.inputKind()) && audit == null) {
+            return finishBeforeProviderCall(claim, AiJobErrorCode.VALIDATION_DOMAIN);
+        }
         attemptService.markProviderCallStarted(claim, workerId, clock.instant(), audit);
         try {
-            AiModelResult result = call(claim, request);
+            AiModelResult result = call(claim, prepared);
             if (COACHING_INPUT_KIND.equals(claim.inputKind())) {
                 if (result.coachingResult() == null) {
                     return finishFailure(claim, AiJobErrorCode.VALIDATION_DOMAIN);
@@ -103,7 +109,7 @@ public final class AiJobWorker {
         }
     }
 
-    private AiModelResult call(ClaimedJob claim, AiModelRequest request) {
+    private AiModelResult call(ClaimedJob claim, AiPreparedCall prepared) {
         if (!LEGACY_INPUT_KIND.equals(claim.inputKind())
                 && !COACHING_INPUT_KIND.equals(claim.inputKind())) {
             throw new AiModelFailure(AiModelFailure.Kind.PERMANENT);
@@ -111,7 +117,7 @@ public final class AiJobWorker {
         Future<AiModelResult> future;
         try {
             future = callExecutor.submit(
-                    () -> modelPort.generate(request, properties.getProviderTimeout())
+                    () -> prepared.execute(properties.getProviderTimeout())
             );
         } catch (RejectedExecutionException rejected) {
             throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
