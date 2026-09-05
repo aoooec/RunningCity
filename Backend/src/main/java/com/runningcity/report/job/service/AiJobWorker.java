@@ -31,7 +31,7 @@ public final class AiJobWorker {
     private final AiJobAttemptService attemptService;
     private final AiJobRetryPolicy retryPolicy;
     private final AiModelPort modelPort;
-    private final Duration providerTimeout;
+    private final Duration providerAttemptDeadline;
     private final Duration leaseDuration;
     private final ClaimScope claimScope;
     private final Clock clock;
@@ -60,7 +60,7 @@ public final class AiJobWorker {
             AiJobAttemptService attemptService,
             AiJobRetryPolicy retryPolicy,
             AiModelPort modelPort,
-            Duration providerTimeout,
+            Duration providerAttemptDeadline,
             Duration leaseDuration,
             ClaimScope claimScope,
             Clock clock,
@@ -71,7 +71,7 @@ public final class AiJobWorker {
         this.attemptService = attemptService;
         this.retryPolicy = retryPolicy;
         this.modelPort = modelPort;
-        this.providerTimeout = providerTimeout;
+        this.providerAttemptDeadline = providerAttemptDeadline;
         this.leaseDuration = leaseDuration;
         this.claimScope = claimScope;
         this.clock = clock;
@@ -146,13 +146,13 @@ public final class AiJobWorker {
         Future<AiModelResult> future;
         try {
             future = callExecutor.submit(
-                    () -> prepared.execute(providerTimeout)
+                    () -> prepared.execute(providerAttemptDeadline)
             );
         } catch (RejectedExecutionException rejected) {
             throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
         }
         try {
-            return future.get(providerTimeout.toMillis(), TimeUnit.MILLISECONDS);
+            return future.get(providerAttemptDeadline.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException timeout) {
             future.cancel(true);
             throw new AiModelFailure(AiModelFailure.Kind.TIMEOUT);

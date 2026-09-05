@@ -107,7 +107,13 @@ class AiJobWorkerContractTest {
                 "dead-worker", clock.instant(), clock.instant().plusSeconds(2)
         ).orElseThrow();
         attempts.markProviderCallStarted(staleClaim, "dead-worker", clock.instant());
-        clock.advance(Duration.ofSeconds(3));
+        clock.advance(Duration.ofSeconds(1));
+        assertEquals(0, recovery.recoverExpiredLeases(clock.instant()));
+        assertTrue(claims.claimNext(
+                "second-worker", clock.instant(), clock.instant().plusSeconds(2)
+        ).isEmpty());
+        assertEquals(1L, providerCalls(jdbc, leaseJob));
+        clock.advance(Duration.ofSeconds(2));
         AiJobRetryPolicy.Decision staleDecision = retry.classify(
                 com.runningcity.report.job.domain.AiJobErrorCode.PROVIDER_5XX,
                 1, 3, clock.instant()
