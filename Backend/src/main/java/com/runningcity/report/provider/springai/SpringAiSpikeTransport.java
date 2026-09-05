@@ -33,6 +33,7 @@ import java.util.Locale;
 import java.util.Objects;
 
 public final class SpringAiSpikeTransport implements ProviderTransport {
+    private static final String OPENAI_BASE_URL = "https://api.openai.com";
     private final OpenAiChatModel chatModel;
     private final String modelName;
     private final ProviderFailureNormalizer failureNormalizer;
@@ -64,8 +65,29 @@ public final class SpringAiSpikeTransport implements ProviderTransport {
             Duration readTimeout
     ) {
         requireLoopback(baseUrl);
+        return create(baseUrl, apiKey, modelName, connectTimeout, readTimeout);
+    }
+
+    static SpringAiSpikeTransport openAiOneShot(
+            String apiKey,
+            String modelName,
+            Duration connectTimeout,
+            Duration readTimeout
+    ) {
+        return create(
+                OPENAI_BASE_URL, apiKey, modelName, connectTimeout, readTimeout
+        );
+    }
+
+    private static SpringAiSpikeTransport create(
+            String baseUrl,
+            String apiKey,
+            String modelName,
+            Duration connectTimeout,
+            Duration readTimeout
+    ) {
         if (apiKey == null || apiKey.isBlank()) {
-            throw new IllegalArgumentException("dummy API key required");
+            throw new IllegalArgumentException("API key required");
         }
         if (modelName == null || modelName.isBlank()) {
             throw new IllegalArgumentException("model name required");
