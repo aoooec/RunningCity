@@ -78,10 +78,25 @@ public class CoachingInputRepository {
                 SELECT source_set.source_set_id
                 FROM coaching_generation_source_set source_set
                 WHERE source_set.readiness_contract_version = :readinessContract
-                  AND NOT EXISTS (
-                      SELECT 1 FROM ai_generation_input input
-                      WHERE input.session_id = source_set.session_id
-                        AND input.input_kind = 'RUN_COACHING_V1'
+                  AND (
+                      NOT EXISTS (
+                          SELECT 1 FROM ai_generation_input input
+                          WHERE input.session_id = source_set.session_id
+                            AND input.input_kind = 'RUN_COACHING_V1'
+                      )
+                      OR (
+                          EXISTS (
+                              SELECT 1 FROM run_session session
+                              WHERE session.session_id = source_set.session_id
+                                AND session.user_id = source_set.owner_user_id
+                                AND session.coaching_generation_lane = 'COACHING_V1'
+                          )
+                          AND NOT EXISTS (
+                              SELECT 1 FROM ai_generation_job job
+                              WHERE job.session_id = source_set.session_id
+                                AND job.job_type = 'RUN_COACHING_V1'
+                          )
+                      )
                   )
                 ORDER BY source_set.ready_at, source_set.source_set_id
                 LIMIT 1

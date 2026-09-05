@@ -3,6 +3,9 @@ package com.runningcity.report.coaching.input;
 import com.runningcity.global.exception.BaseException;
 import com.runningcity.global.response.CommonResponseCode;
 import com.runningcity.report.coaching.readiness.CoachingReadinessActivator;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneRepository;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
+import com.runningcity.report.coaching.config.CoachingWorkerProperties;
 import com.runningcity.report.coaching.readiness.CoachingReadinessRepository;
 import com.runningcity.report.coaching.readiness.CoachingReadinessSourceSet;
 import com.runningcity.report.coaching.status.CoachingStatusRepository;
@@ -85,7 +88,8 @@ class CoachingInputDatabaseTest {
             Future<?> direct = executor.submit(() -> {
                 ready.countDown();
                 fixture.await(start);
-                fixture.freezer.freezeIfReady(source.sourceSetId());
+                fixture.context.getBean(CoachingGenerationJobCreationService.class)
+                        .processSourceSet(source.sourceSetId());
             });
             Future<?> reconciled = executor.submit(() -> {
                 ready.countDown();
@@ -98,6 +102,11 @@ class CoachingInputDatabaseTest {
             reconciled.get(5, TimeUnit.SECONDS);
 
             assertEquals(1L, fixture.inputCount(source.currentSessionId()));
+            assertEquals(1L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_job
+                    WHERE session_id = :session AND job_type = 'RUN_COACHING_V1'
+                    """).param("session", source.currentSessionId())
+                    .query(Long.class).single());
             assertEquals("SELECTED", fixture.anchorState(source.currentSessionId()));
             assertEquals(4_800L, fixture.anchorMetres(source.currentSessionId()));
             assertTrue(fixture.payloadTextMatchesJson(source.currentSessionId()));
@@ -114,6 +123,28 @@ class CoachingInputDatabaseTest {
             fixture.deleteSession(source.currentSessionId());
             assertEquals(0L, fixture.inputCount(source.currentSessionId()));
             fixture.deleteSnapshot(source.anchorSnapshotId());
+        }
+    }
+
+    @Test
+    void unselectedLegacySourceNeverCreatesCoachingJob() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.legacyCurrent(owner, 5_000L);
+
+            var result = fixture.context.getBean(CoachingGenerationJobCreationService.class)
+                    .processSourceSet(source.sourceSetId());
+
+            assertEquals(
+                    CoachingGenerationJobCreationService.Outcome.INPUT_FROZEN,
+                    result.outcome()
+            );
+            assertEquals(1L, fixture.inputCount(source.currentSessionId()));
+            assertEquals(0L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_job
+                    WHERE session_id = :session AND job_type = 'RUN_COACHING_V1'
+                    """).param("session", source.currentSessionId())
+                    .query(Long.class).single());
         }
     }
 
@@ -233,9 +264,7 @@ class CoachingInputDatabaseTest {
         try (Fixture fixture = fixture(); ExecutorService executor = Executors.newFixedThreadPool(2)) {
             long owner = fixture.user();
             SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
-            CoachingGenerationJobCreationService creation = new CoachingGenerationJobCreationService(
-                    fixture.jdbc, fixture.context.getBean(CoachingInputRepository.class), fixture.freezer, 2
-            );
+            CoachingGenerationJobCreationService creation = fixture.creation(2);
             TransactionTemplate transaction = new TransactionTemplate(
                     fixture.context.getBean(PlatformTransactionManager.class)
             );
@@ -270,16 +299,68 @@ class CoachingInputDatabaseTest {
     }
 
     @Test
+    void coachingClaimIgnoresRunnableLegacyJob() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            fixture.context.getBean(CoachingGenerationJobCreationService.class)
+                    .createPendingFromSourceSet(source.sourceSetId())
+                    .orElseThrow();
+            Run legacy = fixture.run(
+                    owner,
+                    Instant.now().minus(20, ChronoUnit.DAYS).truncatedTo(ChronoUnit.MICROS),
+                    3_000L,
+                    false
+            );
+            long legacyJob = fixture.legacyPendingJob(owner, legacy.sessionId());
+
+            var claim = new AiGenerationJobClaimRepository(fixture.jdbc)
+                    .claimNextCoaching(
+                            "coaching-scope-db",
+                            Instant.now(),
+                            Instant.now().plusSeconds(30)
+                    )
+                    .orElseThrow();
+
+            assertEquals(source.currentSessionId(), claim.sessionId());
+            assertEquals("RUN_COACHING_V1", claim.jobType());
+            assertEquals("PENDING", fixture.jobState(legacyJob));
+
+            AiJobRecoveryScheduler recovery = new AiJobRecoveryScheduler(fixture.jdbc);
+            Instant recoveryTime = Instant.now().plusSeconds(60);
+            assertEquals(1, recovery.recoverExpiredCoachingLeases(recoveryTime));
+            assertEquals("PENDING", fixture.jobState(claim.jobId()));
+            assertEquals("PENDING", fixture.jobState(legacyJob));
+
+            fixture.retryable(source.currentSessionId(), 1, 2, "-1 second");
+            fixture.retryableJob(legacyJob);
+            assertEquals(1, recovery.releaseDueCoachingRetries(Instant.now()));
+            assertEquals("PENDING", fixture.jobState(claim.jobId()));
+            assertEquals("FAILED_RETRYABLE", fixture.jobState(legacyJob));
+
+            fixture.retryable(source.currentSessionId(), 1, 2, "-1 second");
+            assertEquals(1, recovery.releaseDueLegacyRetries(Instant.now()));
+            assertEquals("FAILED_RETRYABLE", fixture.jobState(claim.jobId()));
+            assertEquals("PENDING", fixture.jobState(legacyJob));
+        }
+    }
+
+    @Test
     void statusIsOwnerScopedAndExposesOnlyPublicRetryTiming() {
         try (Fixture fixture = fixture()) {
             long owner = fixture.user();
             long stranger = fixture.user();
             SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
-            long inputId = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
-            fixture.coachingJob(owner, source.currentSessionId(), inputId, 3);
             CoachingStatusService service = new CoachingStatusService(
                     new CoachingStatusRepository(fixture.jdbc)
             );
+            BaseException beforeJob = assertThrows(
+                    BaseException.class,
+                    () -> service.get(owner, source.currentSessionId())
+            );
+            assertEquals(CommonResponseCode.NOT_FOUND, beforeJob.getResponseCode());
+            long inputId = fixture.freezer.freezeIfReady(source.sourceSetId()).orElseThrow();
+            fixture.coachingJob(owner, source.currentSessionId(), inputId, 3);
 
             CoachingStatusResponse pending = service.get(owner, source.currentSessionId());
             assertEquals("PENDING", pending.status().name());
@@ -376,9 +457,7 @@ class CoachingInputDatabaseTest {
         try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             long owner = fixture.user();
             SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
-            CoachingGenerationJobCreationService creation = new CoachingGenerationJobCreationService(
-                    fixture.jdbc, fixture.context.getBean(CoachingInputRepository.class), fixture.freezer, 2
-            );
+            CoachingGenerationJobCreationService creation = fixture.creation(2);
             TransactionTemplate transaction = new TransactionTemplate(fixture.context.getBean(PlatformTransactionManager.class));
             transaction.executeWithoutResult(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
             String[] outbound = new String[1];
@@ -414,8 +493,7 @@ class CoachingInputDatabaseTest {
         try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             long owner = fixture.user();
             SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
-            CoachingGenerationJobCreationService creation = new CoachingGenerationJobCreationService(
-                    fixture.jdbc, fixture.context.getBean(CoachingInputRepository.class), fixture.freezer, 2);
+            CoachingGenerationJobCreationService creation = fixture.creation(2);
             TransactionTemplate transaction = new TransactionTemplate(fixture.context.getBean(PlatformTransactionManager.class));
             transaction.executeWithoutResult(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
             var transport = (com.runningcity.report.provider.gateway.ProviderTransport) call -> {
@@ -448,8 +526,7 @@ class CoachingInputDatabaseTest {
     void coachingValidationFailureIsFinalWithoutAnyPersistedResult() {
         try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             long owner = fixture.user(); SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
-            CoachingGenerationJobCreationService creation = new CoachingGenerationJobCreationService(fixture.jdbc,
-                    fixture.context.getBean(CoachingInputRepository.class), fixture.freezer, 1);
+            CoachingGenerationJobCreationService creation = fixture.creation(1);
             new TransactionTemplate(fixture.context.getBean(PlatformTransactionManager.class)).executeWithoutResult(
                     status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
             var transport = (com.runningcity.report.provider.gateway.ProviderTransport) call ->
@@ -545,6 +622,10 @@ class CoachingInputDatabaseTest {
             context.registerBean(CoachingReadinessActivator.class);
             context.registerBean(CoachingInputRepository.class);
             context.registerBean(CoachingInputFreezer.class);
+            context.registerBean(CoachingSessionLaneRepository.class);
+            context.registerBean(CoachingSessionLaneService.class);
+            context.registerBean(CoachingWorkerProperties.class);
+            context.registerBean(CoachingGenerationJobCreationService.class);
             context.registerBean(CoachingInputReconciler.class);
             context.refresh();
             jdbc = context.getBean(JdbcClient.class);
@@ -571,6 +652,16 @@ class CoachingInputDatabaseTest {
             return sourceSet(owner, Instant.now().truncatedTo(ChronoUnit.MICROS), currentMetres, null);
         }
 
+        private SourceSet legacyCurrent(long owner, long currentMetres) {
+            Instant start = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            Run current = run(owner, start, currentMetres, true, false);
+            CoachingReadinessSourceSet sourceSet = activator.activateIfReady(current.sessionId())
+                    .orElseThrow();
+            return new SourceSet(
+                    sourceSet.sourceSetId(), current.sessionId(), current.snapshotId(), null
+            );
+        }
+
         private SourceSet sourceSet(
                 long owner,
                 Instant currentStart,
@@ -585,16 +676,30 @@ class CoachingInputDatabaseTest {
         }
 
         private Run run(long owner, Instant start, long metres, boolean submitted) {
+            return run(owner, start, metres, submitted, submitted);
+        }
+
+        private Run run(
+                long owner,
+                Instant start,
+                long metres,
+                boolean submitted,
+                boolean selected
+        ) {
             Instant terminalAt = start.plusSeconds(1_801);
             long session = jdbc.sql("""
                     INSERT INTO run_session (
                         user_id, type, device_type, start_time, end_time,
                         finish_payload_schema_version, finish_payload_sha256,
                         reflection_wait_started_at, reflection_deadline_at,
-                        reflection_terminal_reason, reflection_terminal_at
+                        reflection_terminal_reason, reflection_terminal_at,
+                        coaching_generation_lane,
+                        coaching_selection_policy_version,
+                        coaching_selected_at
                     ) VALUES (
                         :owner, 'NORMAL', 'PHONE', :start, :end, 1, :sha,
-                        :wait, :deadline, :reason, :terminalAt
+                        :wait, :deadline, :reason, :terminalAt,
+                        :lane, :policy, :selectedAt
                     ) RETURNING session_id
                     """)
                     .param("owner", owner).param("start", offset(start))
@@ -602,7 +707,11 @@ class CoachingInputDatabaseTest {
                     .param("sha", sha(owner, start)).param("wait", offset(start.plusSeconds(1_800)))
                     .param("deadline", offset(start.plusSeconds(3_600)))
                     .param("reason", submitted ? "SUBMITTED" : "SKIPPED_BY_USER")
-                    .param("terminalAt", offset(terminalAt)).query(Long.class).single();
+                    .param("terminalAt", offset(terminalAt))
+                    .param("lane", selected ? "COACHING_V1" : null)
+                    .param("policy", selected ? "RCV2-COACHING-ADMISSION-001" : null)
+                    .param("selectedAt", selected ? offset(start) : null)
+                    .query(Long.class).single();
             if (submitted) {
                 jdbc.sql("""
                         INSERT INTO run_reflection_version (
@@ -627,6 +736,16 @@ class CoachingInputDatabaseTest {
                     """).param("metres", metres).param("session", session).param("owner", owner)
                     .query(Long.class).single();
             return new Run(session, snapshot);
+        }
+
+        private CoachingGenerationJobCreationService creation(int maxAttempts) {
+            return new CoachingGenerationJobCreationService(
+                    jdbc,
+                    context.getBean(CoachingInputRepository.class),
+                    freezer,
+                    context.getBean(CoachingSessionLaneService.class),
+                    maxAttempts
+            );
         }
 
         private void copyFrozenInput(long session) {
@@ -679,6 +798,41 @@ class CoachingInputDatabaseTest {
                     .single();
         }
 
+        private long legacyPendingJob(long owner, long session) {
+            String payload = """
+                    {"total_distance_m":3000,"duration_s":1800,
+                     "avg_pace_s_per_km":600,"avg_heart_rate_bpm":null,
+                     "elevation_gain_m":0,"fitness_level":"BEGINNER",
+                     "target_distance_km":5,"resting_heart_rate_bpm":null}
+                    """;
+            long input = jdbc.sql("""
+                    INSERT INTO ai_generation_input (
+                        user_id, session_id, input_kind, schema_version,
+                        canonical_payload, canonical_sha256
+                    ) VALUES (:owner, :session, 'V1_REPORT_COMPAT', 1,
+                              CAST(:payload AS jsonb), :sha)
+                    RETURNING input_id
+                    """)
+                    .param("owner", owner)
+                    .param("session", session)
+                    .param("payload", payload)
+                    .param("sha", "e".repeat(64))
+                    .query(Long.class)
+                    .single();
+            return jdbc.sql("""
+                    INSERT INTO ai_generation_job (
+                        user_id, session_id, input_id, job_type, state, max_attempts
+                    ) VALUES (:owner, :session, :input,
+                              'RUN_REPORT_COMPAT', 'PENDING', 2)
+                    RETURNING job_id
+                    """)
+                    .param("owner", owner)
+                    .param("session", session)
+                    .param("input", input)
+                    .query(Long.class)
+                    .single();
+        }
+
         private void retryable(long session, int attemptCount, int maxAttempts, String interval) {
             jdbc.sql("""
                     UPDATE ai_generation_job
@@ -698,6 +852,19 @@ class CoachingInputDatabaseTest {
                     .param("interval", interval)
                     .param("session", session)
                     .update();
+        }
+
+        private void retryableJob(long jobId) {
+            jdbc.sql("""
+                    UPDATE ai_generation_job
+                    SET state = 'FAILED_RETRYABLE', attempt_count = 1,
+                        max_attempts = 2,
+                        next_attempt_at = CURRENT_TIMESTAMP - INTERVAL '1 second',
+                        last_error_code = 'PROVIDER_5XX',
+                        lease_owner = NULL, lease_expires_at = NULL,
+                        completed_at = NULL
+                    WHERE job_id = :jobId
+                    """).param("jobId", jobId).update();
         }
 
         private void failedAttempt(long jobId, long inputId, int attemptNo) {

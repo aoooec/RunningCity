@@ -2,32 +2,69 @@ package com.runningcity.report.job.service;
 
 import com.runningcity.report.coaching.input.CoachingInputFreezer;
 import com.runningcity.report.coaching.input.CoachingInputRepository;
+import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
+import com.runningcity.report.coaching.config.CoachingWorkerProperties;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Optional;
 
-/** Default-OFF creation primitive; no finish hook or scheduler invokes it in RCV2-32B/C. */
-public final class CoachingGenerationJobCreationService {
+@Service
+public class CoachingGenerationJobCreationService {
     private final JdbcClient jdbc;
     private final CoachingInputRepository inputs;
     private final CoachingInputFreezer freezer;
+    private final CoachingSessionLaneService lanes;
     private final int maxAttempts;
 
+    @Autowired
     public CoachingGenerationJobCreationService(
-            JdbcClient jdbc, CoachingInputRepository inputs, CoachingInputFreezer freezer, int maxAttempts
+            JdbcClient jdbc,
+            CoachingInputRepository inputs,
+            CoachingInputFreezer freezer,
+            CoachingSessionLaneService lanes,
+            CoachingWorkerProperties properties
     ) {
-        this.jdbc = jdbc; this.inputs = inputs; this.freezer = freezer; this.maxAttempts = maxAttempts;
+        this(jdbc, inputs, freezer, lanes, properties.getMaxAttempts());
+        properties.validateJobCreation();
+    }
+
+    public CoachingGenerationJobCreationService(
+            JdbcClient jdbc,
+            CoachingInputRepository inputs,
+            CoachingInputFreezer freezer,
+            CoachingSessionLaneService lanes,
+            int maxAttempts
+    ) {
+        if (maxAttempts < 1 || maxAttempts > 10) {
+            throw new IllegalArgumentException("maxAttempts must be between 1 and 10");
+        }
+        this.jdbc = jdbc;
+        this.inputs = inputs;
+        this.freezer = freezer;
+        this.lanes = lanes;
+        this.maxAttempts = maxAttempts;
     }
 
     @Transactional
     public Optional<Long> createPendingFromSourceSet(long sourceSetId) {
+        ProcessingResult result = processSourceSet(sourceSetId);
+        return result.jobInputId();
+    }
+
+    @Transactional
+    public ProcessingResult processSourceSet(long sourceSetId) {
         Optional<CoachingInputRepository.CurrentSource> source = inputs.lockCurrentSource(sourceSetId);
-        if (source.isEmpty()) return Optional.empty();
+        if (source.isEmpty()) return ProcessingResult.noCandidate();
         Optional<Long> inputId = freezer.freezeLocked(source.orElseThrow());
-        if (inputId.isEmpty()) return Optional.empty();
+        if (inputId.isEmpty()) return ProcessingResult.incompleteSource();
         CoachingInputRepository.CurrentSource current = source.orElseThrow();
+        if (!lanes.isCoaching(current.sessionId())) {
+            return ProcessingResult.inputFrozen(inputId.orElseThrow());
+        }
         jdbc.sql("""
                 INSERT INTO ai_generation_job (user_id,session_id,input_id,job_type,state,max_attempts)
                 VALUES (:userId,:sessionId,:inputId,'RUN_COACHING_V1','PENDING',:maxAttempts)
@@ -42,6 +79,38 @@ public final class CoachingGenerationJobCreationService {
         if (!retained.equals(inputId.orElseThrow())) {
             throw new DataIntegrityViolationException("coaching job immutable input mismatch");
         }
-        return Optional.of(retained);
+        return ProcessingResult.jobReady(retained);
+    }
+
+    public record ProcessingResult(Outcome outcome, Optional<Long> inputId,
+                                   Optional<Long> jobInputId) {
+        static ProcessingResult noCandidate() {
+            return new ProcessingResult(Outcome.NO_CANDIDATE, Optional.empty(), Optional.empty());
+        }
+
+        static ProcessingResult incompleteSource() {
+            return new ProcessingResult(
+                    Outcome.INCOMPLETE_SOURCE, Optional.empty(), Optional.empty()
+            );
+        }
+
+        static ProcessingResult inputFrozen(long inputId) {
+            return new ProcessingResult(
+                    Outcome.INPUT_FROZEN, Optional.of(inputId), Optional.empty()
+            );
+        }
+
+        static ProcessingResult jobReady(long inputId) {
+            return new ProcessingResult(
+                    Outcome.JOB_READY, Optional.of(inputId), Optional.of(inputId)
+            );
+        }
+    }
+
+    public enum Outcome {
+        JOB_READY,
+        INPUT_FROZEN,
+        INCOMPLETE_SOURCE,
+        NO_CANDIDATE
     }
 }

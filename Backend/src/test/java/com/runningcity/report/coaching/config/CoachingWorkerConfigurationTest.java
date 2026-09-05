@@ -1,0 +1,76 @@
+package com.runningcity.report.coaching.config;
+
+import com.runningcity.report.job.port.AiModelPort;
+import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
+import com.runningcity.report.job.service.AiJobWorker;
+import com.runningcity.report.provider.gateway.ProviderResponseMetadata;
+import com.runningcity.report.provider.gateway.ProviderTransport;
+import com.runningcity.report.provider.gateway.ProviderTransportResult;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+import java.nio.charset.StandardCharsets;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+
+class CoachingWorkerConfigurationTest {
+    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+            .withUserConfiguration(CoachingWorkerConfiguration.class);
+
+    @Test
+    void workerIsDefaultOffAndDoesNotRequireProvider() {
+        runner.run(context -> {
+            assertThat(context).hasNotFailed();
+            assertThat(context).doesNotHaveBean(CoachingAiRuntime.class);
+            assertThat(context).doesNotHaveBean(AiJobWorker.class);
+            assertThat(context).doesNotHaveBean(AiModelPort.class);
+        });
+    }
+
+    @Test
+    void enabledWorkerFailsClosedWithoutExactlyOneTransport() {
+        runner.withPropertyValues("runningcity.coaching.worker.enabled=true")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void enabledWorkerFailsClosedWithTwoTransports() {
+        ProviderTransport first = call -> null;
+        ProviderTransport second = call -> null;
+        runner.withPropertyValues("runningcity.coaching.worker.enabled=true")
+                .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(
+                        AiGenerationJobClaimRepository.class,
+                        () -> mock(AiGenerationJobClaimRepository.class)
+                )
+                .withBean("firstTransport", ProviderTransport.class, () -> first)
+                .withBean("secondTransport", ProviderTransport.class, () -> second)
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void enabledWorkerBuildsCoachingScopedRuntimeWithOneTransport() {
+        ProviderTransport transport = call -> new ProviderTransportResult(
+                "{}".getBytes(StandardCharsets.UTF_8),
+                new ProviderResponseMetadata("fake", null, null, null, null, 1L)
+        );
+        runner.withPropertyValues(
+                        "runningcity.coaching.worker.enabled=true",
+                        "runningcity.coaching.worker.poll-interval=1h"
+                )
+                .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(
+                        AiGenerationJobClaimRepository.class,
+                        () -> mock(AiGenerationJobClaimRepository.class)
+                )
+                .withBean(ProviderTransport.class, () -> transport)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    assertThat(context).hasSingleBean(CoachingAiRuntime.class);
+                    assertThat(context).hasSingleBean(AiJobWorker.class);
+                    assertThat(context).doesNotHaveBean(AiModelPort.class);
+                });
+    }
+}

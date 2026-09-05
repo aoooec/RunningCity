@@ -5,12 +5,18 @@ import com.runningcity.report.job.domain.AiJobErrorCode;
 import com.runningcity.report.job.domain.AiJobState;
 
 import java.time.Instant;
+import java.time.Duration;
+import java.util.List;
 
 public final class AiJobRetryPolicy {
-    private final AiRecoveryProperties properties;
+    private final List<Duration> backoff;
 
     public AiJobRetryPolicy(AiRecoveryProperties properties) {
-        this.properties = properties;
+        this(properties.getBackoff());
+    }
+
+    public AiJobRetryPolicy(List<Duration> backoff) {
+        this.backoff = List.copyOf(backoff);
     }
 
     public Decision classify(
@@ -29,13 +35,13 @@ public final class AiJobRetryPolicy {
                     null
             );
         }
-        if (attemptNo < 1 || attemptNo > properties.getBackoff().size()) {
+        if (attemptNo < 1 || attemptNo > backoff.size()) {
             throw new IllegalArgumentException("attempt has no approved backoff");
         }
         return new Decision(
                 AiJobState.FAILED_RETRYABLE,
                 cause,
-                now.plus(properties.getBackoff().get(attemptNo - 1))
+                now.plus(backoff.get(attemptNo - 1))
         );
     }
 
