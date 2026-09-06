@@ -41,7 +41,10 @@ run is `e72bbe0e464a45c849963ab6174a74e1a90cc0dc24e370635f9c0e015fb406c8`.
 
 Visual QA corrected the initial reflection loading-only capture, off-screen proof
 states, raw legacy error text, broken synthetic asset placeholders, guest auth
-isolation, and manifest ordering before this result was accepted.
+isolation, manifest ordering, and the test-only Kakao adapter's deferred
+`Polyline.setMap(map)` contract before this result was accepted. The Entry result
+fixture contains three GPS points, so its catalog map now renders a route rather
+than a misleading empty grid.
 
 ## Distance-coaching proof states
 

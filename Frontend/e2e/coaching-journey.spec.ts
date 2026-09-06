@@ -254,10 +254,11 @@ test.beforeEach(async ({ page }) => {
       setBounds() { return undefined; }
     }
     class SyntheticPolyline {
-      private readonly line: SVGPolylineElement;
+      private readonly layer: SVGGElement;
 
-      constructor(options: { map: SyntheticMap; path: SyntheticLatLng[] }) {
+      constructor(options: { map?: SyntheticMap; path: SyntheticLatLng[] }) {
         const namespace = "http://www.w3.org/2000/svg";
+        const layer = document.createElementNS(namespace, "g");
         const latitudes = options.path.map((point) => point.latitude);
         const longitudes = options.path.map((point) => point.longitude);
         const minLat = Math.min(...latitudes);
@@ -278,7 +279,7 @@ test.beforeEach(async ({ page }) => {
         line.setAttribute("stroke-width", "6");
         line.setAttribute("stroke-linecap", "round");
         line.setAttribute("stroke-linejoin", "round");
-        options.map.svg.append(line);
+        layer.append(line);
         for (const point of [options.path[0], options.path.at(-1)]) {
           if (!point) continue;
           const index = options.path.indexOf(point);
@@ -288,13 +289,15 @@ test.beforeEach(async ({ page }) => {
           marker.setAttribute("cy", y);
           marker.setAttribute("r", "7");
           marker.setAttribute("fill", index === 0 ? "#dffcff" : "#ff637d");
-          options.map.svg.append(marker);
+          layer.append(marker);
         }
-        this.line = line;
+        this.layer = layer;
+        if (options.map) options.map.svg.append(layer);
       }
 
       setMap(map: SyntheticMap | null) {
-        if (map == null) this.line.remove();
+        if (map == null) this.layer.remove();
+        else map.svg.append(this.layer);
       }
     }
     bridge.kakao = {
