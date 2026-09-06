@@ -64,7 +64,7 @@ class SyntheticOpenAiOneShotTest {
             System.out.println("PD-187 one-shot receipt: "
                     + ProviderOneShotReceipt.failure(
                     projected.schemaVersion(), projected.promptVersion(),
-                    transport.providerCallCount(), failure.failure().code().name()
+                    transport.providerCallCount(), failure.failure()
             ));
             throw new AssertionError("provider one-shot failed: "
                     + failure.failure().code().name());

@@ -12,6 +12,7 @@ import java.util.TimeZone;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -21,6 +22,22 @@ class ProviderFailureContractTest {
             "..", "docs", "v2", "fixtures", "provider-failure-001.json"
     );
     private final ProviderFailureNormalizer normalizer = new ProviderFailureNormalizer();
+
+    @Test
+    void validationDetailIsNullableAllowlistedAndCoarseCodeBound() {
+        ProviderFailure domain = new ProviderFailure(
+                ProviderFailureCode.VALIDATION_DOMAIN, false,
+                RetryAfterObservation.unavailable(),
+                ProviderValidationDetailCode.TARGET_GRID
+        );
+        assertEquals(ProviderValidationDetailCode.TARGET_GRID,
+                domain.validationDetailCode());
+        assertThrows(IllegalArgumentException.class, () -> new ProviderFailure(
+                ProviderFailureCode.VALIDATION_SCHEMA, false,
+                RetryAfterObservation.unavailable(),
+                ProviderValidationDetailCode.TARGET_GRID
+        ));
+    }
 
     @Test
     void checkedInFixturePinsEveryCodeRetryabilityAndSanitizedRetryAfter() throws Exception {

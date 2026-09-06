@@ -6,6 +6,8 @@ import com.runningcity.report.coaching.provider.CoachingProviderRequestProjector
 import com.runningcity.report.provider.ProviderFailure;
 import com.runningcity.report.provider.ProviderFailureCode;
 import com.runningcity.report.provider.RetryAfterObservation;
+import com.runningcity.report.provider.ProviderValidationDetailCode;
+import com.runningcity.report.job.domain.AiJobFailurePhase;
 import com.runningcity.report.provider.gateway.ProviderCallException;
 import com.runningcity.report.provider.gateway.ProviderCallSpec;
 import com.runningcity.report.provider.gateway.ProviderCoachingGateway;
@@ -59,6 +61,34 @@ class RunCoachingGatewayModelPortTest {
                 () -> port.generate(request(), Duration.ofSeconds(1)));
         assertEquals(com.runningcity.report.job.domain.AiJobErrorCode.PROVIDER_RATE_LIMIT,
                 thrown.errorCode());
+    }
+
+    @Test
+    void domainValidationDetailSurvivesTheModelPortBoundary() {
+        ProviderTransport failure = ignored -> {
+            throw new ProviderCallException(new ProviderFailure(
+                    ProviderFailureCode.VALIDATION_DOMAIN, false,
+                    RetryAfterObservation.unavailable(),
+                    ProviderValidationDetailCode.TARGET_RANGE
+            ));
+        };
+        RunCoachingGatewayModelPort port = new RunCoachingGatewayModelPort(
+                ignored -> input(), new CoachingProviderRequestProjector(),
+                new ProviderCoachingGateway(failure)
+        );
+
+        AiModelFailure thrown = assertThrows(
+                AiModelFailure.class,
+                () -> port.generate(request(), Duration.ofSeconds(1))
+        );
+
+        assertEquals(com.runningcity.report.job.domain.AiJobErrorCode.VALIDATION_DOMAIN,
+                thrown.errorCode());
+        assertEquals(AiJobFailurePhase.DOMAIN, thrown.phase());
+        assertEquals(ProviderValidationDetailCode.TARGET_RANGE,
+                thrown.validationDetailCode());
+        assertFalse(thrown.unexpectedInternal());
+        assertEquals("VALIDATION_DOMAIN", thrown.getMessage());
     }
 
     private AiModelRequest request() {

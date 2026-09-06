@@ -163,11 +163,14 @@ class SyntheticOpenAiConcurrencyTest {
                         );
                     } catch (ProviderCallException failure) {
                         return CallResult.failure(
-                                elapsedMillis(started), failure.failure().code().name()
+                                elapsedMillis(started), failure.failure().code().name(),
+                                failure.failure().validationDetailCode() == null
+                                        ? null
+                                        : failure.failure().validationDetailCode().name()
                         );
                     } catch (RuntimeException failure) {
                         return CallResult.failure(
-                                elapsedMillis(started), "ADAPTER_INTERNAL"
+                                elapsedMillis(started), "ADAPTER_INTERNAL", null
                         );
                     }
                 }));
@@ -302,7 +305,8 @@ class SyntheticOpenAiConcurrencyTest {
             Long outputTokens,
             Long totalTokens,
             boolean domainValid,
-            String errorCode
+            String errorCode,
+            String validationDetailCode
     ) {
         static CallResult success(
                 long latencyMillis,
@@ -314,14 +318,18 @@ class SyntheticOpenAiConcurrencyTest {
         ) {
             return new CallResult(
                     true, latencyMillis, model, inputTokens, outputTokens,
-                    totalTokens, domainValid, null
+                    totalTokens, domainValid, null, null
             );
         }
 
-        static CallResult failure(long latencyMillis, String errorCode) {
+        static CallResult failure(
+                long latencyMillis,
+                String errorCode,
+                String validationDetailCode
+        ) {
             return new CallResult(
-                    false, latencyMillis, null, null, null, null,
-                    false, errorCode
+                false, latencyMillis, null, null, null, null,
+                    false, errorCode, validationDetailCode
             );
         }
     }
@@ -380,11 +388,22 @@ class SyntheticOpenAiConcurrencyTest {
                     .filter(java.util.Objects::nonNull).distinct().sorted()
                     .forEach(code -> errors.put(code, errorCount(code)));
             result.set("stable_errors", errors);
+            ObjectNode details = JSON.createObjectNode();
+            calls.stream().map(CallResult::validationDetailCode)
+                    .filter(java.util.Objects::nonNull).distinct().sorted()
+                    .forEach(code -> details.put(code, validationDetailCount(code)));
+            result.set("stable_validation_details", details);
             return result;
         }
 
         private long errorCount(String code) {
             return calls.stream().filter(call -> code.equals(call.errorCode())).count();
+        }
+
+        private long validationDetailCount(String code) {
+            return calls.stream().filter(
+                    call -> code.equals(call.validationDetailCode())
+            ).count();
         }
     }
 

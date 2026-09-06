@@ -5,7 +5,9 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
 import com.runningcity.report.coaching.input.RunCoachingInputV1;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
+import com.runningcity.report.coaching.output.CoachingOutputValidationException;
 import com.runningcity.report.provider.ProviderFailureCode;
+import com.runningcity.report.provider.ProviderValidationDetailCode;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -14,6 +16,7 @@ import java.nio.file.Path;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -161,10 +164,59 @@ class ProviderGatewayContractTest {
                 )
         );
         assertEquals(ProviderFailureCode.VALIDATION_DOMAIN, validation.failure().code());
+        assertEquals(
+                ProviderValidationDetailCode.OUTPUT_EVIDENCE,
+                validation.failure().validationDetailCode()
+        );
         assertEquals("VALIDATION_DOMAIN", validation.getMessage());
         assertFalse(validation.toString().contains(promptCanary));
         assertFalse(validation.toString().contains(rawCanary));
         assertFalse(invalid.lastSpec.toString().contains(promptCanary));
+    }
+
+    @Test
+    void everyInternalValidationCodeMapsToOneAllowlistedDetail() {
+        Map<CoachingOutputValidationException.ErrorCode,
+                ProviderValidationDetailCode> expected = Map.ofEntries(
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_RESPONSE_TOO_LARGE,
+                        ProviderValidationDetailCode.RESPONSE_TOO_LARGE),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_RESPONSE_BOM,
+                        ProviderValidationDetailCode.RESPONSE_BOM),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_RESPONSE_UTF8,
+                        ProviderValidationDetailCode.RESPONSE_UTF8),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_RESPONSE_BLANK,
+                        ProviderValidationDetailCode.RESPONSE_BLANK),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_RESPONSE_MALFORMED_JSON,
+                        ProviderValidationDetailCode.RESPONSE_MALFORMED_JSON),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_RESPONSE_DUPLICATE_KEY,
+                        ProviderValidationDetailCode.RESPONSE_DUPLICATE_KEY),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_RESPONSE_TRAILING_TOKEN,
+                        ProviderValidationDetailCode.RESPONSE_TRAILING_TOKEN),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_RESPONSE_SHAPE,
+                        ProviderValidationDetailCode.RESPONSE_SHAPE),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_OUTPUT_BRANCH,
+                        ProviderValidationDetailCode.OUTPUT_BRANCH),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_OUTPUT_TEXT,
+                        ProviderValidationDetailCode.OUTPUT_TEXT),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_OUTPUT_EVIDENCE,
+                        ProviderValidationDetailCode.OUTPUT_EVIDENCE),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_OUTPUT_PROPOSAL_SHAPE,
+                        ProviderValidationDetailCode.PROPOSAL_SHAPE),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_OUTPUT_PROPOSAL_CONSTRAINT,
+                        ProviderValidationDetailCode.PROPOSAL_CONSTRAINT),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_OUTPUT_TARGET_RANGE,
+                        ProviderValidationDetailCode.TARGET_RANGE),
+                Map.entry(CoachingOutputValidationException.ErrorCode.VALIDATION_OUTPUT_TARGET_GRID,
+                        ProviderValidationDetailCode.TARGET_GRID)
+        );
+
+        assertEquals(
+                Set.of(CoachingOutputValidationException.ErrorCode.values()),
+                expected.keySet()
+        );
+        expected.forEach((source, detail) -> assertEquals(
+                detail, ProviderCoachingGateway.validationDetail(source)
+        ));
     }
 
     @Test

@@ -1,5 +1,9 @@
 package com.runningcity.report.provider.gateway;
 
+import com.runningcity.report.provider.ProviderFailure;
+import com.runningcity.report.provider.ProviderFailureCode;
+import com.runningcity.report.provider.ProviderValidationDetailCode;
+import com.runningcity.report.provider.RetryAfterObservation;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
@@ -30,6 +34,24 @@ class ProviderOneShotReceiptTest {
                 ProviderOneShotReceipt.failure(
                         "2", "RUN_COACHING_PROMPT_V2", 2, "PROVIDER_TIMEOUT"
                 )
+        );
+    }
+
+    @Test
+    void failureReceiptKeepsOnlyStableValidationDetail() {
+        String receipt = ProviderOneShotReceipt.failure(
+                "2", "RUN_COACHING_PROMPT_V2", 1,
+                new ProviderFailure(
+                        ProviderFailureCode.VALIDATION_DOMAIN, false,
+                        RetryAfterObservation.unavailable(),
+                        ProviderValidationDetailCode.TARGET_RANGE
+                )
+        ).toString();
+
+        assertFalse(receipt.contains("private-provider-body"));
+        org.assertj.core.api.Assertions.assertThat(receipt).contains(
+                "stableErrorCode=VALIDATION_DOMAIN",
+                "stableValidationDetailCode=TARGET_RANGE"
         );
     }
 

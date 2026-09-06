@@ -170,8 +170,76 @@ def main() -> int:
             SELECT pg_sleep(0.01);
             """,
         ])
-        migrate(network, database, password, target="9")
+        migrate(network, database, password, target="19")
+        run([
+            "docker", "exec", "-e", f"PGPASSWORD={password}", database,
+            "psql", "-U", "postgres", "-d", "runningcity",
+            "-v", "ON_ERROR_STOP=1", "-c", """
+            WITH owner AS (
+              INSERT INTO users (email)
+              VALUES ('validation-detail-v20-adoption@example.invalid')
+              RETURNING user_id
+            ), session AS (
+              INSERT INTO run_session (
+                user_id, type, device_type, start_time, end_time
+              )
+              SELECT user_id, 'NORMAL', 'PHONE',
+                     CURRENT_TIMESTAMP - INTERVAL '1 minute', CURRENT_TIMESTAMP
+              FROM owner
+              RETURNING session_id, user_id
+            ), input AS (
+              INSERT INTO ai_generation_input (
+                user_id, session_id, input_kind, schema_version,
+                canonical_payload, canonical_sha256
+              )
+              SELECT user_id, session_id, 'V1_REPORT_COMPAT', 1,
+                     '{"total_distance_m":null,"duration_s":null,"avg_pace_s_per_km":null,"avg_heart_rate_bpm":null,"elevation_gain_m":null,"fitness_level":null,"target_distance_km":null,"resting_heart_rate_bpm":null}'::jsonb,
+                     repeat('a', 64)
+              FROM session
+              RETURNING input_id, session_id, user_id
+            ), job AS (
+              INSERT INTO ai_generation_job (
+                user_id, session_id, input_id, job_type, state,
+                attempt_count, max_attempts, last_error_code, completed_at
+              )
+              SELECT user_id, session_id, input_id, 'RUN_REPORT_COMPAT',
+                     'FAILED_FINAL', 1, 1, 'PROVIDER_PERMANENT', CURRENT_TIMESTAMP
+              FROM input
+              RETURNING job_id, input_id
+            )
+            INSERT INTO ai_generation_attempt (
+              job_id, input_id, attempt_no, input_schema_version,
+              input_sha256, worker_id, provider_call_count,
+              provider_call_started_at, outcome, error_code,
+              started_at, finished_at
+            )
+            SELECT job_id, input_id, 1, 1, repeat('a', 64),
+                   'v20-adoption', 1, CURRENT_TIMESTAMP,
+                   'FAILED_FINAL', 'PROVIDER_PERMANENT',
+                   CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
+            FROM job;
+            """,
+        ])
         migrate(network, database, password)
+        detail_adoption = run([
+            "docker", "exec", "-e", f"PGPASSWORD={password}", database,
+            "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", """
+            SELECT is_nullable = 'YES'
+                   AND data_type = 'character varying'
+                   AND character_maximum_length = 40
+                   AND (
+                     SELECT provider_validation_detail_code IS NULL
+                     FROM ai_generation_attempt
+                     WHERE worker_id = 'v20-adoption'
+                   )
+            FROM information_schema.columns
+            WHERE table_schema = 'public'
+              AND table_name = 'ai_generation_attempt'
+              AND column_name = 'provider_validation_detail_code'
+            """,
+        ])
+        if detail_adoption != "t":
+            raise ContractFailure("V20 detail column changed an existing attempt")
         lane_adoption = run([
             "docker", "exec", "-e", f"PGPASSWORD={password}", database,
             "psql", "-U", "postgres", "-d", "runningcity", "-Atqc", """

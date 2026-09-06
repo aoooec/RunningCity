@@ -1022,6 +1022,13 @@ class CoachingInputDatabaseTest {
                       AND provider_call_started_at IS NOT NULL
                     """).param("session", source.currentSessionId())
                     .query(Long.class).single());
+            assertNull(fixture.jdbc.sql("""
+                    SELECT provider_validation_detail_code
+                    FROM ai_generation_attempt
+                    WHERE job_id=(SELECT job_id FROM ai_generation_job
+                                  WHERE session_id=:session)
+                    """).param("session", source.currentSessionId())
+                    .query(String.class).optional().orElse(null));
             assertEquals(0L, fixture.jdbc.sql("SELECT count(*) FROM run_ai_report WHERE session_id=:session")
                     .param("session", source.currentSessionId()).query(Long.class).single());
         }
@@ -1058,6 +1065,88 @@ class CoachingInputDatabaseTest {
                     .param("session", source.currentSessionId()).query(Long.class).single());
             assertEquals(0L, fixture.jdbc.sql("SELECT count(*) FROM run_ai_report WHERE session_id=:session")
                     .param("session", source.currentSessionId()).query(Long.class).single());
+        }
+    }
+
+    @Test
+    void domainValidationFailurePersistsOnlyAllowlistedAttemptDetail() {
+        try (Fixture fixture = fixture();
+             ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            CoachingGenerationJobCreationService creation = fixture.creation(2);
+            new TransactionTemplate(
+                    fixture.context.getBean(PlatformTransactionManager.class)
+            ).executeWithoutResult(status -> creation.createPendingFromSourceSet(
+                    source.sourceSetId()
+            ).orElseThrow());
+            var transport = (com.runningcity.report.provider.gateway.ProviderTransport) call -> {
+                String body = "{\"output_kind\":\"RUN_COACHING_RESULT\"," +
+                        "\"schema_version\":1,\"result_kind\":\"PROPOSAL\"," +
+                        "\"report\":{\"text\":\"synthetic\",\"evidence_refs\":" +
+                        "[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{" +
+                        "\"metric\":\"DISTANCE\",\"operator\":\"GTE\"," +
+                        "\"unit\":\"METRES\",\"target_metres\":6000," +
+                        "\"reason\":\"synthetic\",\"evidence_refs\":" +
+                        "[\"CURRENT_DISTANCE_OUTCOME\"]}}";
+                return new ProviderTransportResult(
+                        body.getBytes(StandardCharsets.UTF_8),
+                        new ProviderResponseMetadata("fake", null, 1L, 2L, 3L, 4L)
+                );
+            };
+            AiModelPort coaching = new RunCoachingGatewayModelPort(
+                    new CanonicalRunCoachingInputResolver(),
+                    new CoachingProviderRequestProjector(),
+                    new ProviderCoachingGateway(transport)
+            );
+            AiRecoveryProperties properties = new AiRecoveryProperties();
+            properties.setMaxAttempts(2);
+            properties.setProviderTimeout(Duration.ofSeconds(2));
+            properties.setLeaseDuration(Duration.ofSeconds(20));
+            properties.setBackoff(List.of(Duration.ofSeconds(1)));
+            AiJobWorker worker = new AiJobWorker(
+                    "validation-detail-db",
+                    new AiGenerationJobClaimRepository(fixture.jdbc),
+                    new AiJobAttemptService(fixture.jdbc),
+                    new AiJobRetryPolicy(properties),
+                    new AiModelTypeRouter(
+                            (request, timeout) -> new AiModelResult("legacy", "unused"),
+                            coaching
+                    ),
+                    properties, Clock.systemUTC(), executor
+            );
+
+            assertEquals(AiJobWorker.RunOutcome.FAILED_FINAL, worker.runOne());
+            assertEquals("VALIDATION_DOMAIN", fixture.scalarString("""
+                    SELECT last_error_code FROM ai_generation_job
+                    WHERE session_id=:session
+                    """, source.currentSessionId()));
+            assertEquals("TARGET_RANGE", fixture.scalarString("""
+                    SELECT attempt.provider_validation_detail_code
+                    FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session
+                    """, source.currentSessionId()));
+            assertEquals(0L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM run_coaching_generation_result result
+                    JOIN ai_generation_job job ON job.input_id=result.input_id
+                    WHERE job.session_id=:session
+                    """).param("session", source.currentSessionId())
+                    .query(Long.class).single());
+
+            assertThrows(DataAccessException.class, () -> fixture.jdbc.sql("""
+                    UPDATE ai_generation_attempt attempt
+                    SET provider_validation_detail_code='RAW_PROVIDER_BODY'
+                    FROM ai_generation_job job
+                    WHERE attempt.job_id=job.job_id AND job.session_id=:session
+                    """).param("session", source.currentSessionId()).update());
+            assertThrows(DataAccessException.class, () -> fixture.jdbc.sql("""
+                    UPDATE ai_generation_attempt attempt
+                    SET error_code='VALIDATION_SCHEMA',
+                        provider_validation_detail_code='TARGET_RANGE'
+                    FROM ai_generation_job job
+                    WHERE attempt.job_id=job.job_id AND job.session_id=:session
+                    """).param("session", source.currentSessionId()).update());
         }
     }
 
