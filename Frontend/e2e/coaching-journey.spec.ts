@@ -37,6 +37,7 @@ interface ScreenshotEvidence {
   user_action: string;
   expected_result: string;
   classification: "V2_ADDED" | "V2_CHANGED" | "LEGACY_UNCHANGED";
+  artifact_group: "PRODUCT_INTRO" | "PRODUCT_VALIDATION";
   review_group: "PRODUCT_STATE" | "QA_ERROR_STATE";
   proves: string;
 }
@@ -92,6 +93,11 @@ const screenshotMetadata: Record<string, {
     userAction: "Open monthly history after the no-GPS run.",
     classification: "V2_CHANGED",
   },
+  "09-monthly-history.png": {
+    screen: "Monthly history · completed runs",
+    userAction: "Open monthly history after completing a measured distance mission.",
+    classification: "V2_CHANGED",
+  },
   "10-running-active.png": {
     screen: "Running · active phone session",
     userAction: "Start a new distance-coaching phone run from Home.",
@@ -133,6 +139,23 @@ const screenshotMetadata: Record<string, {
     classification: "LEGACY_UNCHANGED",
   },
 };
+
+const productIntroCaptures = new Set([
+  "01-reflection-entry.png",
+  "02-proposal-actions.png",
+  "03-active-mission-applied.png",
+  "06-met-result.png",
+  "09-monthly-history.png",
+  "10-running-active.png",
+  "20-home-idle.png",
+  "21-entry-map.png",
+  "22-entry-result.png",
+  "23-boutique.png",
+  "24-showroom.png",
+  "25-showroom-customize.png",
+  "27-friendship.png",
+  "49-auth-landing.png",
+]);
 
 interface FinishPayload {
   clientSecretKey: string;
@@ -499,6 +522,23 @@ test("distance-only coaching journey survives failure and preserves missing meas
   );
   await chooseProposal(page, "현재 목표 유지");
 
+  if (screenshotEvidenceEnabled) {
+    await page.goto("/#/report");
+    const completedMissionRecord = page.locator("li")
+      .filter({ hasText: "5.2km" })
+      .filter({ hasText: "코칭 목표 달성" })
+      .first();
+    await expect(completedMissionRecord).toBeVisible();
+    await captureEvidence(
+      page,
+      "09-monthly-history.png",
+      "measured monthly history after completing a distance mission",
+      "MONTHLY_MEASURED_HISTORY",
+      "Monthly history keeps measured run facts and the completed coaching-mission badge together.",
+      completedMissionRecord,
+    );
+  }
+
   const notMet = await finishRun(page, 4_000, 7);
   sessions.push(notMet);
   await page.getByRole("button", { name: "건너뛰기" }).click();
@@ -831,49 +871,31 @@ interface CatalogCapture {
 
 async function captureCatalogEvidence(page: Page, capture: CatalogCapture) {
   if (!screenshotEvidenceEnabled || !screenshotDir) return;
-  mkdirSync(screenshotDir, { recursive: true });
+  const artifactGroup = productIntroCaptures.has(capture.file)
+    ? "PRODUCT_INTRO"
+    : "PRODUCT_VALIDATION";
+  const artifactDirectory = artifactGroup === "PRODUCT_INTRO"
+    ? "product-intro"
+    : "product-validation";
+  const relativeFile = `${artifactDirectory}/${capture.file}`;
+  mkdirSync(path.join(screenshotDir, artifactDirectory), { recursive: true });
   await resetCatalogScroll(page);
-  let paddedScrollContainer = false;
   if (capture.focus) {
-    paddedScrollContainer = await capture.focus.evaluate((element) => {
-      let scrollContainer = element.parentElement;
-      while (scrollContainer) {
-        const overflowY = window.getComputedStyle(scrollContainer).overflowY;
-        if (["auto", "scroll"].includes(overflowY)) break;
-        scrollContainer = scrollContainer.parentElement;
-      }
-      if (scrollContainer) {
-        scrollContainer.dataset.evidenceOriginalPaddingBottom = scrollContainer.style.paddingBottom;
-        scrollContainer.dataset.evidencePadded = "true";
-        scrollContainer.style.paddingBottom = `${Math.round(scrollContainer.clientHeight / 2)}px`;
-      }
-      element.scrollIntoView({ block: "center", inline: "nearest" });
-      return scrollContainer != null;
+    await capture.focus.evaluate((element) => {
+      element.scrollIntoView({ block: "nearest", inline: "nearest" });
     });
     await page.waitForTimeout(50);
   }
-  try {
-    await page.screenshot({
-      path: path.join(screenshotDir, capture.file),
-      fullPage: true,
-      animations: "disabled",
-    });
-  } finally {
-    if (paddedScrollContainer) {
-      await page.evaluate(() => {
-        const scrollContainer = document.querySelector<HTMLElement>("[data-evidence-padded='true']");
-        if (!scrollContainer) return;
-        scrollContainer.style.paddingBottom = scrollContainer.dataset.evidenceOriginalPaddingBottom ?? "";
-        delete scrollContainer.dataset.evidenceOriginalPaddingBottom;
-        delete scrollContainer.dataset.evidencePadded;
-      });
-    }
-  }
+  await page.screenshot({
+    path: path.join(screenshotDir, relativeFile),
+    fullPage: false,
+    animations: "disabled",
+  });
   const route = new URL(page.url()).hash.replace(/^#/, "")
     .replace(/\/report\/\d+$/, "/report/:sid") || "/";
   screenshotEvidence.push({
     id: capture.file.replace(/\.png$/, ""),
-    file: capture.file,
+    file: relativeFile,
     screen: capture.screen,
     state: capture.state,
     route,
@@ -881,6 +903,7 @@ async function captureCatalogEvidence(page: Page, capture: CatalogCapture) {
     user_action: capture.userAction,
     expected_result: capture.expectedResult,
     classification: capture.classification,
+    artifact_group: artifactGroup,
     review_group: reviewGroupForState(capture.state),
     proves: capture.proves,
   });
@@ -1283,7 +1306,7 @@ function writeScreenshotManifest() {
   writeFileSync(
     path.join(screenshotDir, "manifest.json"),
     `${JSON.stringify({
-      schema_version: 2,
+      schema_version: 3,
       artifact_id: "RCV2-43-45-SCREENSHOT-001",
       verified_commit: verifiedCommit,
       surface: "WEBVIEW",

@@ -252,17 +252,28 @@ def validate_screenshot_evidence(directory: Path) -> dict[str, object]:
         raise Stop("SCREENSHOT_CAPTURE_LIST_EMPTY")
     required = {
         "id", "file", "screen", "state", "route", "entry_condition",
-        "user_action", "expected_result", "classification", "review_group", "proves",
+        "user_action", "expected_result", "classification", "artifact_group",
+        "review_group", "proves",
     }
     seen: set[str] = set()
     for capture in captures:
         if not isinstance(capture, dict) or not required.issubset(capture):
             raise Stop("SCREENSHOT_MANIFEST_SHAPE_INVALID")
         filename = capture["file"]
-        if (not isinstance(filename, str) or Path(filename).name != filename
-                or not filename.endswith(".png") or filename in seen):
+        if not isinstance(filename, str):
+            raise Stop("SCREENSHOT_FILENAME_INVALID")
+        relative_file = Path(filename)
+        if (relative_file.is_absolute() or ".." in relative_file.parts
+                or relative_file.suffix != ".png" or filename in seen):
             raise Stop("SCREENSHOT_FILENAME_INVALID")
         seen.add(filename)
+        artifact_group = capture["artifact_group"]
+        expected_directory = {
+            "PRODUCT_INTRO": "product-intro",
+            "PRODUCT_VALIDATION": "product-validation",
+        }.get(artifact_group)
+        if expected_directory is None or relative_file.parent != Path(expected_directory):
+            raise Stop("SCREENSHOT_ARTIFACT_GROUP_INVALID")
         if capture["review_group"] not in {"PRODUCT_STATE", "QA_ERROR_STATE"}:
             raise Stop("SCREENSHOT_REVIEW_GROUP_INVALID")
         if not (directory / filename).is_file():
@@ -271,15 +282,15 @@ def validate_screenshot_evidence(directory: Path) -> dict[str, object]:
 
 
 def write_screenshot_index(directory: Path, manifest: dict[str, object]) -> None:
-    cards: dict[str, list[str]] = {"PRODUCT_STATE": [], "QA_ERROR_STATE": []}
+    cards: dict[str, list[str]] = {"PRODUCT_INTRO": [], "PRODUCT_VALIDATION": []}
     for capture in sorted(manifest["captures"], key=lambda item: str(item["id"])):
         assert isinstance(capture, dict)
-        cards[str(capture["review_group"])].append(f"""
+        cards[str(capture["artifact_group"])].append(f"""
         <article>
           <img src="{html.escape(str(capture['file']))}" alt="{html.escape(str(capture['screen']))}">
           <div class="copy">
             <h2>{html.escape(str(capture['id']))} · {html.escape(str(capture['screen']))}</h2>
-            <p><b>{html.escape(str(capture['classification']))}</b> · {html.escape(str(capture['state']))}</p>
+            <p><b>{html.escape(str(capture['classification']))}</b> · {html.escape(str(capture['review_group']))} · {html.escape(str(capture['state']))}</p>
             <p><code>{html.escape(str(capture['route']))}</code></p>
             <p>{html.escape(str(capture['proves']))}</p>
             <details><summary>진입·행동·기대 결과</summary>
@@ -292,14 +303,14 @@ def write_screenshot_index(directory: Path, manifest: dict[str, object]) -> None
     sections = []
     for group, title, description in (
         (
-            "PRODUCT_STATE",
-            "제품 상태",
-            "정상 사용자 여정과 지속 가능한 빈 상태입니다.",
+            "PRODUCT_INTRO",
+            "제품 소개 캡처",
+            "정상 데이터가 있는 대표 사용자 흐름과 주요 제품 화면입니다.",
         ),
         (
-            "QA_ERROR_STATE",
-            "QA 오류 상태",
-            "검증을 위해 의도적으로 유도한 실패이며 정상 사용자 여정과 분리합니다.",
+            "PRODUCT_VALIDATION",
+            "제품 검증 캡처",
+            "처리 중, 재시도, 오류, 측정 누락, 빈 상태와 호환성 확인 화면입니다.",
         ),
     ):
         sections.append(
