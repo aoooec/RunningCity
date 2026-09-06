@@ -147,13 +147,12 @@ const productIntroCaptures = new Set([
   "06-met-result.png",
   "09-monthly-history.png",
   "10-running-active.png",
+  "14-source-mission-proposal-actions.png",
   "20-home-idle.png",
-  "21-entry-map.png",
   "22-entry-result.png",
   "23-boutique.png",
   "24-showroom.png",
   "25-showroom-customize.png",
-  "27-friendship.png",
   "49-auth-landing.png",
 ]);
 
@@ -882,7 +881,7 @@ async function captureCatalogEvidence(page: Page, capture: CatalogCapture) {
   await resetCatalogScroll(page);
   if (capture.focus) {
     await capture.focus.evaluate((element) => {
-      element.scrollIntoView({ block: "nearest", inline: "nearest" });
+      element.scrollIntoView({ block: "center", inline: "nearest" });
     });
     await page.waitForTimeout(50);
   }
