@@ -105,6 +105,9 @@ class CoachingJobDispatcherTest {
             int maxJobsPerDrain
     ) {
         CoachingWorkerProperties properties = new CoachingWorkerProperties();
+        // These drain-cycle tests intentionally exercise one worker. Default
+        // concurrency is covered independently by the wiring/configuration tests.
+        properties.setProviderConcurrency(1);
         properties.setMaxJobsPerDrain(maxJobsPerDrain);
         properties.setMaxDrainDuration(Duration.ofSeconds(1));
         return new CoachingJobDispatcher(
