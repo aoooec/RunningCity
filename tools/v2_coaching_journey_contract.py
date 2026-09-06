@@ -270,7 +270,7 @@ def validate_screenshot_evidence(directory: Path) -> dict[str, object]:
 
 def write_screenshot_index(directory: Path, manifest: dict[str, object]) -> None:
     cards = []
-    for capture in manifest["captures"]:
+    for capture in sorted(manifest["captures"], key=lambda item: str(item["id"])):
         assert isinstance(capture, dict)
         cards.append(f"""
         <article>

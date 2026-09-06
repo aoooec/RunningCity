@@ -154,6 +154,15 @@ interface FinishPayload {
 }
 
 test.beforeEach(async ({ page }) => {
+  await page.route("http://k13a405.p.ssafy.io/store-assets/**", async (route) => {
+    const isCapsule = route.request().url().endsWith("/gacha_capsule.png");
+    const label = isCapsule ? "SYNTHETIC CAPSULE" : "SYNTHETIC RUNNER";
+    await route.fulfill({
+      status: 200,
+      contentType: "image/svg+xml",
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" rx="32" fill="#102536"/><path d="M90 270h460" stroke="#18d7ee" stroke-width="10"/><circle cx="320" cy="165" r="76" fill="#1d5369" stroke="#18d7ee" stroke-width="10"/><text x="320" y="300" text-anchor="middle" fill="#dffcff" font-family="sans-serif" font-size="28">${label}</text></svg>`,
+    });
+  });
   await page.addInitScript(({ owner, token }) => {
     if (sessionStorage.getItem("rcv2-webview-guest-catalog") !== "1") {
       localStorage.setItem("auth", JSON.stringify({
@@ -216,6 +225,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
 
   const rejected = await finishRun(page, 5_000, 0);
   sessions.push(rejected);
+  await expect(page.getByRole("button", { name: "회고 저장" })).toBeVisible();
   await captureEvidence(
     page,
     "01-reflection-entry.png",
@@ -265,6 +275,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await expect.poll(() => coachingStatus(request, retryable), { timeout: 12_000 })
     .toBe("SUCCEEDED");
   await expect(page.getByRole("button", { name: "현재 목표 유지" })).toBeVisible();
+  await page.getByRole("button", { name: "현재 목표 유지" }).scrollIntoViewIfNeeded();
   await captureEvidence(
     page,
     "14-source-mission-proposal-actions.png",
@@ -282,6 +293,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     }, { times: 1 });
     await page.getByRole("button", { name: "현재 목표 유지" }).click();
     await expect(page.getByRole("alert")).toContainText("최신 상태를 다시 확인해 주세요");
+    await page.getByRole("alert").scrollIntoViewIfNeeded();
     await captureEvidence(
       page,
       "15-decision-stale-error.png",
@@ -298,9 +310,10 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await expireReflection(request, failedFinal);
   await expect.poll(() => reflectionState(request, failedFinal)).toBe("TIMED_OUT");
   await page.reload();
-  await expect(page.getByText("이번 러닝의 코칭 결과를 만들지 못했습니다."))
-    .toBeVisible();
+  const finalFailure = page.getByText("이번 러닝의 코칭 결과를 만들지 못했습니다.");
+  await expect(finalFailure).toBeVisible();
   await expect.poll(() => coachingStatus(request, failedFinal)).toBe("FAILED_FINAL");
+  await finalFailure.scrollIntoViewIfNeeded();
   await captureEvidence(
     page,
     "05-final-failure.png",
@@ -398,6 +411,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await expect(page.getByText("측정 안 됨").first()).toBeVisible();
   await expect(page.getByText("0:01:00").first()).toBeVisible();
   await expect(page.getByText("코칭 목표 달성").first()).toBeVisible();
+  await page.getByText("측정 안 됨").first().scrollIntoViewIfNeeded();
   await captureEvidence(
     page,
     "09-monthly-missing-measurement.png",
@@ -749,6 +763,35 @@ async function captureDetailErrorState(page: Page) {
 }
 
 async function captureLegacyWebviewRoutes(page: Page, detailSessionId: number) {
+  await page.route("**/showroom/office/*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: 200,
+        code: "MY_OFFICE_2000",
+        message: "synthetic showroom",
+        data: {
+          totalDist: 39.9,
+          maxDist: 5.4,
+          avgPace: 312,
+          bestPace: 290,
+          totalEntryCnt: 3,
+          equippedItemList: [],
+          privacySetting: {
+            userId,
+            globalPublic: true,
+            showTotalRunning: true,
+            showMaxDistance: true,
+            showAvgPace: true,
+            showBestPace: true,
+            showHikingCount: true,
+            tags: ["러닝", "거리목표"],
+          },
+        },
+      }),
+    });
+  });
   const routes: (CatalogCapture & { href: string })[] = [
     {
       href: "/#/", file: "20-home-idle.png", screen: "Home · ready to start",
@@ -904,7 +947,8 @@ async function captureGuestWebviewRoutes(page: Page) {
     sessionStorage.setItem("rcv2-webview-guest-catalog", "1");
     localStorage.removeItem("auth");
   });
-  const routes: (CatalogCapture & { href: string })[] = [
+  await page.reload();
+  const guestRoutes: (CatalogCapture & { href: string })[] = [
     {
       href: "/#/auth", file: "49-auth-landing.png", screen: "Authentication landing",
       state: "GUEST", entryCondition: "synthetic signed-out WebView",
@@ -923,26 +967,45 @@ async function captureGuestWebviewRoutes(page: Page) {
       userAction: "Choose Signup.", expectedResult: "The signup form renders.",
       classification: "LEGACY_UNCHANGED", proves: "The existing signup route remains present.",
     },
-    {
-      href: "/#/nickname", file: "52-nickname.png", screen: "Nickname setup",
-      state: "PROFILE_FORM", entryCondition: "synthetic WebView profile setup",
-      userAction: "Open nickname setup.", expectedResult: "The nickname form renders.",
-      classification: "LEGACY_UNCHANGED", proves: "The existing nickname route remains present.",
-    },
-    {
-      href: "/#/onboarding", file: "53-onboarding.png", screen: "Onboarding",
-      state: "PROFILE_FORM", entryCondition: "synthetic WebView onboarding",
-      userAction: "Open onboarding.", expectedResult: "The running-profile setup surface renders.",
-      classification: "LEGACY_UNCHANGED", proves: "The existing onboarding route remains present.",
-    },
   ];
-  for (const capture of routes) {
+  for (const capture of guestRoutes) {
     const { href, ...evidence } = capture;
     await page.goto(href);
     await settleCatalogPage(page);
     await captureCatalogEvidence(page, evidence);
   }
-  await page.evaluate(() => sessionStorage.removeItem("rcv2-webview-guest-catalog"));
+  await page.evaluate(({ owner, token }) => {
+    sessionStorage.removeItem("rcv2-webview-guest-catalog");
+    localStorage.setItem("auth", JSON.stringify({
+      state: {
+        user: { userId: owner, nickname: "E2E 러너", totalExp: 0 },
+        accessToken: token,
+        accessTokenExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
+      },
+      version: 0,
+    }));
+  }, { owner: userId, token: bearer });
+  await page.reload();
+  const profileRoutes: (CatalogCapture & { href: string })[] = [
+    {
+      href: "/#/nickname", file: "52-nickname.png", screen: "Nickname setup",
+      state: "PROFILE_FORM", entryCondition: "synthetic authenticated WebView profile setup",
+      userAction: "Open nickname setup.", expectedResult: "The nickname form renders.",
+      classification: "LEGACY_UNCHANGED", proves: "The existing nickname route remains present.",
+    },
+    {
+      href: "/#/onboarding", file: "53-onboarding.png", screen: "Onboarding",
+      state: "PROFILE_FORM", entryCondition: "synthetic authenticated WebView onboarding",
+      userAction: "Open onboarding.", expectedResult: "The running-profile setup surface renders.",
+      classification: "LEGACY_UNCHANGED", proves: "The existing onboarding route remains present.",
+    },
+  ];
+  for (const capture of profileRoutes) {
+    const { href, ...evidence } = capture;
+    await page.goto(href);
+    await settleCatalogPage(page);
+    await captureCatalogEvidence(page, evidence);
+  }
 }
 
 async function settleCatalogPage(page: Page) {
@@ -962,7 +1025,7 @@ function writeScreenshotManifest() {
       synthetic_data_only: true,
       actual_openai_calls: 0,
       browser: { engine: "chromium", project: "chromium-mobile", device: "Pixel 7" },
-      captures: screenshotEvidence,
+      captures: [...screenshotEvidence].sort((left, right) => left.id.localeCompare(right.id)),
     }, null, 2)}\n`,
     { encoding: "utf8" },
   );
