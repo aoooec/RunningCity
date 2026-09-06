@@ -51,10 +51,6 @@ public final class CoachingJourneyContractApplication {
             return new DeterministicCoachingProvider(jdbc, objectMapper);
         }
 
-        @Bean
-        ContractControlController contractControlController(JdbcClient jdbc) {
-            return new ContractControlController(jdbc);
-        }
     }
 
     static final class DeterministicCoachingProvider implements ProviderTransport {
@@ -182,6 +178,7 @@ public final class CoachingJourneyContractApplication {
     }
 
     @RestController
+    @Profile("coaching-e2e")
     @RequestMapping("/__contract")
     static final class ContractControlController {
         private final JdbcClient jdbc;
