@@ -7,6 +7,7 @@ import {
 } from "@playwright/test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 const backend = required("RCV2_E2E_BACKEND_URL");
 const bearer = required("RCV2_E2E_BEARER");
@@ -16,6 +17,10 @@ const restartAck = required("RCV2_E2E_RESTART_ACK");
 const screenshotEvidenceEnabled = process.env.RCV2_E2E_SCREENSHOT_EVIDENCE === "1";
 const screenshotDir = process.env.RCV2_E2E_SCREENSHOT_DIR ?? null;
 const verifiedCommit = process.env.RCV2_E2E_COMMIT ?? null;
+const assetsStore = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "../../AssetsStore",
+);
 
 if (screenshotEvidenceEnabled && !screenshotDir) {
   throw new Error("RCV2_E2E_SCREENSHOT_DIR is required in screenshot evidence mode");
@@ -31,6 +36,7 @@ interface ScreenshotEvidence {
   user_action: string;
   expected_result: string;
   classification: "V2_ADDED" | "V2_CHANGED" | "LEGACY_UNCHANGED";
+  review_group: "PRODUCT_STATE" | "QA_ERROR_STATE";
   proves: string;
 }
 
@@ -155,17 +161,33 @@ interface FinishPayload {
 
 test.beforeEach(async ({ page }) => {
   await page.route("http://k13a405.p.ssafy.io/store-assets/**", async (route) => {
-    const assetUrl = route.request().url();
-    const isCapsule = assetUrl.endsWith("/gacha_capsule.png");
-    const isTutorialRunner = assetUrl.endsWith("/ham.png");
-    const label = isCapsule ? "SYNTHETIC CAPSULE" : "SYNTHETIC RUNNER";
-    const body = isCapsule || isTutorialRunner
-      ? `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" rx="32" fill="#102536"/><path d="M90 270h460" stroke="#18d7ee" stroke-width="10"/><circle cx="320" cy="165" r="76" fill="#1d5369" stroke="#18d7ee" stroke-width="10"/><text x="320" y="300" text-anchor="middle" fill="#dffcff" font-family="sans-serif" font-size="28">${label}</text></svg>`
-      : '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640"><rect width="640" height="640" fill="#102536"/><path d="M0 470 110 350l85 85 105-160 120 145 80-95 140 145v170H0Z" fill="#16445b"/><path d="M0 515 120 420l90 72 100-112 125 92 85-62 120 105v125H0Z" fill="#1c6075"/></svg>';
+    const pathname = decodeURIComponent(new URL(route.request().url()).pathname);
+    const prefix = "/store-assets/";
+    const relative = pathname.startsWith(prefix) ? pathname.slice(prefix.length) : "";
+    let localAsset = path.resolve(assetsStore, relative);
+    if (!localAsset.startsWith(`${assetsStore}${path.sep}`) || !existsSync(localAsset)) {
+      localAsset = path.resolve(assetsStore, "spritesheets/complete/custom_avatar01.png");
+    }
+    await route.fulfill({ status: 200, path: localAsset });
+  });
+  await page.route("**/showroom/equipped/*", async (route) => {
     await route.fulfill({
       status: 200,
-      contentType: "image/svg+xml",
-      body,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: 200,
+        code: "EQUIPPED_ITEMS_2000",
+        message: "synthetic equipped avatar",
+        data: [{
+          equippedId: 1,
+          itemId: 1,
+          category: "bodies",
+          subcategory: "male",
+          style: null,
+          basePath: "spritesheets/complete/custom_avatar01.png",
+          spriteType: "COMPLETE",
+        }],
+      }),
     });
   });
   await page.addInitScript(({ owner, token }) => {
@@ -188,13 +210,99 @@ test.beforeEach(async ({ page }) => {
       kakao?: unknown;
     };
     const bridge = window as BridgeWindow;
+    class SyntheticLatLng {
+      constructor(public latitude: number, public longitude: number) {}
+    }
+    class SyntheticMap {
+      readonly container: HTMLElement;
+      readonly svg: SVGSVGElement;
+
+      constructor(container: HTMLElement) {
+        this.container = container;
+        container.replaceChildren();
+        container.style.position = "relative";
+        container.style.overflow = "hidden";
+        container.style.border = "1px solid #1d849c";
+        container.style.borderRadius = "12px";
+        container.style.background = "linear-gradient(145deg, #102536, #162f42)";
+        const namespace = "http://www.w3.org/2000/svg";
+        const svg = document.createElementNS(namespace, "svg");
+        svg.setAttribute("viewBox", "0 0 320 260");
+        svg.setAttribute("width", "100%");
+        svg.setAttribute("height", "100%");
+        svg.setAttribute("role", "img");
+        svg.setAttribute("aria-label", "합성 러닝 경로");
+        for (let offset = 30; offset < 320; offset += 50) {
+          const vertical = document.createElementNS(namespace, "path");
+          vertical.setAttribute("d", `M${offset} 0 L${Math.max(0, offset - 80)} 260`);
+          vertical.setAttribute("stroke", "#275166");
+          vertical.setAttribute("stroke-width", "2");
+          svg.append(vertical);
+        }
+        for (let offset = 35; offset < 260; offset += 45) {
+          const horizontal = document.createElementNS(namespace, "path");
+          horizontal.setAttribute("d", `M0 ${offset} L320 ${Math.min(260, offset + 35)}`);
+          horizontal.setAttribute("stroke", "#24475a");
+          horizontal.setAttribute("stroke-width", "2");
+          svg.append(horizontal);
+        }
+        container.append(svg);
+        this.svg = svg;
+      }
+
+      setBounds() { return undefined; }
+    }
+    class SyntheticPolyline {
+      private readonly line: SVGPolylineElement;
+
+      constructor(options: { map: SyntheticMap; path: SyntheticLatLng[] }) {
+        const namespace = "http://www.w3.org/2000/svg";
+        const latitudes = options.path.map((point) => point.latitude);
+        const longitudes = options.path.map((point) => point.longitude);
+        const minLat = Math.min(...latitudes);
+        const maxLat = Math.max(...latitudes);
+        const minLon = Math.min(...longitudes);
+        const maxLon = Math.max(...longitudes);
+        const latSpan = Math.max(maxLat - minLat, 0.000001);
+        const lonSpan = Math.max(maxLon - minLon, 0.000001);
+        const points = options.path.map((point) => {
+          const x = 60 + ((point.longitude - minLon) / lonSpan) * 200;
+          const y = 220 - ((point.latitude - minLat) / latSpan) * 180;
+          return `${x},${y}`;
+        }).join(" ");
+        const line = document.createElementNS(namespace, "polyline");
+        line.setAttribute("points", points);
+        line.setAttribute("fill", "none");
+        line.setAttribute("stroke", "#18d7ee");
+        line.setAttribute("stroke-width", "6");
+        line.setAttribute("stroke-linecap", "round");
+        line.setAttribute("stroke-linejoin", "round");
+        options.map.svg.append(line);
+        for (const point of [options.path[0], options.path.at(-1)]) {
+          if (!point) continue;
+          const index = options.path.indexOf(point);
+          const [x, y] = points.split(" ")[index].split(",");
+          const marker = document.createElementNS(namespace, "circle");
+          marker.setAttribute("cx", x);
+          marker.setAttribute("cy", y);
+          marker.setAttribute("r", "7");
+          marker.setAttribute("fill", index === 0 ? "#dffcff" : "#ff637d");
+          options.map.svg.append(marker);
+        }
+        this.line = line;
+      }
+
+      setMap(map: SyntheticMap | null) {
+        if (map == null) this.line.remove();
+      }
+    }
     bridge.kakao = {
       maps: {
         load: (callback: () => void) => callback(),
-        LatLng: class {},
+        LatLng: SyntheticLatLng,
         LatLngBounds: class { extend() { return undefined; } },
-        Map: class { setBounds() { return undefined; } },
-        Polyline: class { setMap() { return undefined; } },
+        Map: SyntheticMap,
+        Polyline: SyntheticPolyline,
       },
     };
     bridge.Android = {
@@ -240,8 +348,10 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "The user can submit a reflection or explicitly skip it.",
   );
   await submitReflection(page);
-  await expect(page.getByText("검증용 러닝 기록을 바탕으로 만든 결정론적 코칭 요약입니다."))
+  await expect(page.getByText("이번 달리기 기록을 바탕으로 다음 목표를 준비했어요."))
     .toBeVisible();
+  await expect(page.getByTestId("report-route-map")).toBeVisible();
+  await expect(page.getByRole("img", { name: "합성 러닝 경로" })).toBeVisible();
   await captureEvidence(
     page,
     "02-proposal-actions.png",
@@ -386,7 +496,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await page.getByRole("button", { name: "건너뛰기" }).click();
   await expect(page.getByText("위치 기록이 없어 이번 러닝의 목표 달성 여부를 판정할 수 없어요."))
     .toBeVisible();
-  await expect(page.getByText("경로 측정 안 됨")).toBeVisible();
+  await expect(page.getByTestId("report-route-map")).toHaveCount(0);
   await expect(page.getByText("측정 안 됨").first()).toBeVisible();
   await expect(page.getByText("0:01:00")).toBeVisible();
   await expect(page.getByRole("button", { name: "현재 목표 유지" })).toBeVisible();
@@ -691,6 +801,7 @@ interface CatalogCapture {
 async function captureCatalogEvidence(page: Page, capture: CatalogCapture) {
   if (!screenshotEvidenceEnabled || !screenshotDir) return;
   mkdirSync(screenshotDir, { recursive: true });
+  await resetCatalogScroll(page);
   await page.screenshot({
     path: path.join(screenshotDir, capture.file),
     fullPage: true,
@@ -708,8 +819,30 @@ async function captureCatalogEvidence(page: Page, capture: CatalogCapture) {
     user_action: capture.userAction,
     expected_result: capture.expectedResult,
     classification: capture.classification,
+    review_group: reviewGroupForState(capture.state),
     proves: capture.proves,
   });
+}
+
+async function resetCatalogScroll(page: Page) {
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+    document.querySelectorAll<HTMLElement>("main, [class*='overflow-y-auto']")
+      .forEach((element) => { element.scrollTop = 0; });
+  });
+  await page.waitForTimeout(50);
+}
+
+function reviewGroupForState(
+  state: string,
+): ScreenshotEvidence["review_group"] {
+  return [
+    "FAILED_RETRYABLE_RETRY_ALLOWED",
+    "FAILED_FINAL",
+    "DECISION_CONFLICT_USER_ERROR",
+    "FINISH_FAILED_RETRYABLE_UI",
+    "REPORT_DETAIL_ERROR",
+  ].includes(state) ? "QA_ERROR_STATE" : "PRODUCT_STATE";
 }
 
 async function captureFinishRetryState(page: Page, ordinal: number): Promise<number> {
@@ -759,6 +892,8 @@ async function captureDetailErrorState(page: Page) {
   }, { times: 1 });
   await page.goto("/#/report/987654");
   await expect(page.getByText("기록을 불러오지 못했습니다.")).toBeVisible();
+  await expect(page.getByRole("button", { name: "이전으로" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "다시 시도" })).toBeVisible();
   await captureCatalogEvidence(page, {
     file: "19-report-detail-error.png",
     screen: "Run detail · load failure",
@@ -786,7 +921,15 @@ async function captureLegacyWebviewRoutes(page: Page, detailSessionId: number) {
           avgPace: 312,
           bestPace: 290,
           totalEntryCnt: 3,
-          equippedItemList: [],
+          equippedItemList: [{
+            equippedId: 1,
+            itemId: 1,
+            category: "bodies",
+            subcategory: "male",
+            style: null,
+            basePath: "spritesheets/complete/custom_avatar01.png",
+            spriteType: "COMPLETE",
+          }],
           privacySetting: {
             userId,
             globalPublic: true,
@@ -867,6 +1010,10 @@ async function captureLegacyWebviewRoutes(page: Page, detailSessionId: number) {
     const { href, ...evidence } = capture;
     await page.goto(href);
     await settleCatalogPage(page);
+    if (["20-home-idle.png", "24-showroom.png", "25-showroom-customize.png"]
+      .includes(capture.file)) {
+      await expect(page.locator("canvas").first()).toBeVisible();
+    }
     await captureCatalogEvidence(page, evidence);
   }
 }
@@ -1027,7 +1174,7 @@ function writeScreenshotManifest() {
   writeFileSync(
     path.join(screenshotDir, "manifest.json"),
     `${JSON.stringify({
-      schema_version: 1,
+      schema_version: 2,
       artifact_id: "RCV2-43-45-SCREENSHOT-001",
       verified_commit: verifiedCommit,
       surface: "WEBVIEW",

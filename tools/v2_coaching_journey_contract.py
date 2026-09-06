@@ -252,7 +252,7 @@ def validate_screenshot_evidence(directory: Path) -> dict[str, object]:
         raise Stop("SCREENSHOT_CAPTURE_LIST_EMPTY")
     required = {
         "id", "file", "screen", "state", "route", "entry_condition",
-        "user_action", "expected_result", "classification", "proves",
+        "user_action", "expected_result", "classification", "review_group", "proves",
     }
     seen: set[str] = set()
     for capture in captures:
@@ -263,16 +263,18 @@ def validate_screenshot_evidence(directory: Path) -> dict[str, object]:
                 or not filename.endswith(".png") or filename in seen):
             raise Stop("SCREENSHOT_FILENAME_INVALID")
         seen.add(filename)
+        if capture["review_group"] not in {"PRODUCT_STATE", "QA_ERROR_STATE"}:
+            raise Stop("SCREENSHOT_REVIEW_GROUP_INVALID")
         if not (directory / filename).is_file():
             raise Stop("SCREENSHOT_FILE_MISSING")
     return manifest
 
 
 def write_screenshot_index(directory: Path, manifest: dict[str, object]) -> None:
-    cards = []
+    cards: dict[str, list[str]] = {"PRODUCT_STATE": [], "QA_ERROR_STATE": []}
     for capture in sorted(manifest["captures"], key=lambda item: str(item["id"])):
         assert isinstance(capture, dict)
-        cards.append(f"""
+        cards[str(capture["review_group"])].append(f"""
         <article>
           <img src="{html.escape(str(capture['file']))}" alt="{html.escape(str(capture['screen']))}">
           <div class="copy">
@@ -287,6 +289,24 @@ def write_screenshot_index(directory: Path, manifest: dict[str, object]) -> None
             </details>
           </div>
         </article>""")
+    sections = []
+    for group, title, description in (
+        (
+            "PRODUCT_STATE",
+            "제품 상태",
+            "정상 사용자 여정과 지속 가능한 빈 상태입니다.",
+        ),
+        (
+            "QA_ERROR_STATE",
+            "QA 오류 상태",
+            "검증을 위해 의도적으로 유도한 실패이며 정상 사용자 여정과 분리합니다.",
+        ),
+    ):
+        sections.append(
+            f'<section><h2>{title}</h2><p>{description}</p>'
+            f'<div class="grid">{"".join(cards[group])}</div></section>'
+        )
+    capture_count = sum(len(group) for group in cards.values())
     document = f"""<!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -294,13 +314,13 @@ def write_screenshot_index(directory: Path, manifest: dict[str, object]) -> None
 <style>
 body{{margin:0;background:#111827;color:#e5faff;font:15px/1.5 system-ui,sans-serif}}
 header{{position:sticky;top:0;z-index:1;padding:20px;background:#111827ee;border-bottom:1px solid #22d3ee}}
-main{{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;padding:20px}}
+main{{padding:20px}}section{{margin:0 0 36px}}.grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px}}
 article{{overflow:hidden;border:1px solid #397081;border-radius:16px;background:#1d2a3b}}
 img{{display:block;width:100%;height:620px;object-fit:contain;object-position:top;background:#182230}}
-.copy{{padding:16px}}h1,h2{{margin:0 0 8px}}p{{margin:6px 0}}code{{color:#67e8f9}}
+.copy{{padding:16px}}h1,h2{{margin:0 0 8px}}section>h2{{color:#67e8f9}}p{{margin:6px 0}}code{{color:#67e8f9}}
 </style></head><body><header><h1>RunningCity UI evidence catalog</h1>
-<p>Pixel 7 · synthetic data only · {len(cards)} captures · actual OpenAI calls 0</p></header>
-<main>{''.join(cards)}</main></body></html>"""
+<p>Pixel 7 · synthetic data only · {capture_count} captures · actual OpenAI calls 0</p></header>
+<main>{''.join(sections)}</main></body></html>"""
     (directory / "index.html").write_text(document, encoding="utf-8")
 
 
