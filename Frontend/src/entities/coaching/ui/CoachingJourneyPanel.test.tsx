@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getCoachingResult, getCoachingStatus, getReflection, submitReflection } from "../api";
 import { CoachingJourneyPanel } from "./CoachingJourneyPanel";
@@ -21,6 +21,54 @@ afterEach(() => {
 });
 
 describe("CoachingJourneyPanel retry availability", () => {
+  it("drops the previous result when the route changes to another session", async () => {
+    vi.mocked(getReflection).mockImplementation((sessionId) => Promise.resolve({
+      sessionId,
+      state: "SKIPPED_BY_USER",
+      waitStartedAt: "2026-09-05T11:59:00.000Z",
+      deadlineAt: "2026-09-05T12:10:00.000Z",
+      terminalAt: "2026-09-05T12:00:00.000Z",
+      latestVersion: null,
+    }));
+    vi.mocked(getCoachingStatus).mockImplementation((sessionId) => Promise.resolve(sessionId === 11
+      ? { status: "SUCCEEDED", retryAllowed: false, retryAvailableAt: null }
+      : {
+          status: "FAILED_RETRYABLE",
+          retryAllowed: true,
+          retryAvailableAt: "2026-09-05T12:01:00.000Z",
+        }));
+    vi.mocked(getCoachingResult).mockResolvedValue({
+      sessionId: 11,
+      resultKind: "PROPOSAL",
+      report: { text: "이전 러닝 코칭", evidenceRefs: [] },
+      proposal: {
+        metric: "DISTANCE",
+        operator: "GTE",
+        unit: "M",
+        targetMetres: 5_000,
+        reason: "이전 목표",
+        evidenceRefs: [],
+      },
+      reportOnlyReason: null,
+      decision: null,
+      maintainAction: null,
+      maintainAllowed: false,
+      rejectAllowed: true,
+      expectedActiveMissionId: null,
+      seen: true,
+      createdAt: "2026-09-05T12:00:00.000Z",
+    });
+
+    const view = render(<CoachingJourneyPanel sessionId={11} />);
+    await waitFor(() => expect(screen.getByText("이전 러닝 코칭")).toBeTruthy());
+
+    view.rerender(<CoachingJourneyPanel sessionId={12} />);
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "같은 기록으로 다시 시도" })).toBeTruthy());
+    expect(screen.queryByText("이전 러닝 코칭")).toBeNull();
+    expect(getCoachingResult).toHaveBeenCalledTimes(1);
+  });
+
   it("recovers a result that becomes readable after the succeeded status", async () => {
     vi.useFakeTimers();
     vi.mocked(getReflection).mockResolvedValue({

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   decideCoachingProposal,
   getActiveMission,
@@ -35,6 +35,8 @@ function retryAvailableText(value: string): string {
 }
 
 export function CoachingJourneyPanel({ sessionId }: Props) {
+  const activeSessionId = useRef(sessionId);
+  const [stateSessionId, setStateSessionId] = useState(sessionId);
   const [reflection, setReflection] = useState<Reflection | null>(null);
   const [status, setStatus] = useState<CoachingStatus | null>(null);
   const [result, setResult] = useState<CoachingResult | null>(null);
@@ -45,13 +47,26 @@ export function CoachingJourneyPanel({ sessionId }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  activeSessionId.current = sessionId;
+  if (stateSessionId !== sessionId) {
+    setStateSessionId(sessionId);
+    setReflection(null);
+    setStatus(null);
+    setResult(null);
+    setMission(null);
+    setBusy(false);
+    setError(null);
+  }
+
   const loadResult = useCallback(async () => {
     const next = await getCoachingResult(sessionId);
+    if (activeSessionId.current !== sessionId) return;
     setResult(next);
   }, [sessionId]);
 
   const loadStatus = useCallback(async () => {
     const next = await getCoachingStatus(sessionId);
+    if (activeSessionId.current !== sessionId) return;
     setStatus(next);
     if (next.status === "SUCCEEDED") await loadResult();
   }, [loadResult, sessionId]);
@@ -100,7 +115,10 @@ export function CoachingJourneyPanel({ sessionId }: Props) {
   useEffect(() => {
     if (!result || result.seen) return;
     void markCoachingResultSeen(sessionId)
-      .then(() => setResult((current) => current ? { ...current, seen: true } : current))
+      .then(() => {
+        if (activeSessionId.current !== sessionId) return;
+        setResult((current) => current ? { ...current, seen: true } : current);
+      })
       .catch(() => undefined);
   }, [result, sessionId]);
 
