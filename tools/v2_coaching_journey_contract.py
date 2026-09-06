@@ -361,7 +361,8 @@ def main() -> int:
             "RCV2_E2E_USER_ID": str(user_id),
             "RCV2_E2E_RESTART_REQUEST": str(restart_request),
             "RCV2_E2E_RESTART_ACK": str(restart_ack),
-            "RCV2_E2E_ARTIFACT_DIR": str(raw),
+            "RCV2_E2E_ARTIFACT_DIR": str(raw / "playwright-artifacts"),
+            "RCV2_E2E_EVIDENCE_DIR": str(raw),
         })
         browser_log = (raw / "playwright.log").open("wb")
         browser_process = subprocess.Popen(

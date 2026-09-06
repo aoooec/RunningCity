@@ -1,4 +1,10 @@
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import {
+  expect,
+  test,
+  type APIRequestContext,
+  type Page,
+  type Response,
+} from "@playwright/test";
 import { existsSync, writeFileSync } from "node:fs";
 
 const backend = required("RCV2_E2E_BACKEND_URL");
@@ -97,13 +103,12 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await submitReflection(page);
   await expect(page.getByText("검증용 러닝 기록을 바탕으로 만든 결정론적 코칭 요약입니다."))
     .toBeVisible();
-  await page.getByRole("button", { name: "제안 거절" }).click();
-  await expect(page.getByText("목표 선택이 반영됐습니다.")).toBeVisible();
+  await chooseProposal(page, "제안 거절");
 
   const accepted = await finishRun(page, 5_100, 1);
   sessions.push(accepted);
   await submitReflection(page);
-  await page.getByRole("button", { name: "새 목표 수락" }).click();
+  await chooseProposal(page, "새 목표 수락");
   await expect(page.getByText(/현재 목표:/)).toContainText("km");
 
   const retryable = await finishRun(page, 4_900, 2);
@@ -116,8 +121,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await expect.poll(() => coachingStatus(request, retryable), { timeout: 12_000 })
     .toBe("SUCCEEDED");
   await expect(page.getByRole("button", { name: "현재 목표 유지" })).toBeVisible();
-  await page.getByRole("button", { name: "현재 목표 유지" }).click();
-  await expect(page.getByText("목표 선택이 반영됐습니다.")).toBeVisible();
+  await chooseProposal(page, "현재 목표 유지");
   await expect(page.getByText(/목표에 미달했어요/)).toBeVisible();
 
   const failedFinal = await finishRun(page, 5_300, 3);
@@ -139,22 +143,20 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await expect.poll(() => coachingStatus(request, restarted), { timeout: 25_000 })
     .toBe("SUCCEEDED");
   await page.reload();
-  await page.getByRole("button", { name: "새 목표 수락" }).click();
-  await expect(page.getByText("목표 선택이 반영됐습니다.")).toBeVisible();
+  await chooseProposal(page, "새 목표 수락");
 
   const replaced = await finishRun(page, 5_000, 5);
   sessions.push(replaced);
   await submitReflection(page);
   await expect(page.getByText(/목표에 미달했어요/)).toBeVisible();
-  await page.getByRole("button", { name: "새 목표 수락" }).click();
-  await expect(page.getByText("목표 선택이 반영됐습니다.")).toBeVisible();
+  await chooseProposal(page, "새 목표 수락");
 
   const met = await finishRun(page, 5_200, 6);
   sessions.push(met);
   await page.getByRole("button", { name: "건너뛰기" }).click();
   await expect(page.getByText(/목표를 충족했어요/)).toBeVisible();
   await expect(page.getByText("이번 러닝으로 목표가 완료됐어요.")).toBeVisible();
-  await page.getByRole("button", { name: "현재 목표 유지" }).click();
+  await chooseProposal(page, "현재 목표 유지");
 
   const notMet = await finishRun(page, 4_000, 7);
   sessions.push(notMet);
@@ -171,13 +173,13 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await expect(page.getByText("측정 안 됨").first()).toBeVisible();
   await expect(page.getByText("0:01:00")).toBeVisible();
   await expect(page.getByRole("button", { name: "현재 목표 유지" })).toBeVisible();
-  await page.getByRole("button", { name: "현재 목표 유지" }).click();
+  await chooseReportOnlyMaintain(page);
 
   await page.goto("/#/report");
   await expect(page.getByText("측정 안 됨").first()).toBeVisible();
   await expect(page.getByText("0:01:00").first()).toBeVisible();
   await expect(page.getByText("코칭 목표 달성")).toBeVisible();
-  await page.screenshot({ path: `${required("RCV2_E2E_ARTIFACT_DIR")}/journey-final.png`, fullPage: true });
+  await page.screenshot({ path: `${required("RCV2_E2E_EVIDENCE_DIR")}/journey-final.png`, fullPage: true });
 
   expect(sessions).toHaveLength(9);
   expect(new Set(sessions).size).toBe(9);
@@ -214,6 +216,43 @@ async function submitReflection(page: Page) {
     const code = isRecord(body) && typeof body.code === "string" ? body.code : "UNKNOWN";
     throw new Error(`reflection submit failed: HTTP_${response.status()}:${code}`);
   }
+}
+
+async function chooseProposal(
+  page: Page,
+  label: "새 목표 수락" | "현재 목표 유지" | "제안 거절",
+) {
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) =>
+      candidate.request().method() === "POST" &&
+      candidate.url().includes("/coaching/proposal/decision")
+    ),
+    page.getByRole("button", { name: label }).click(),
+  ]);
+  await requireSuccessfulMutation(response, `proposal action ${label}`);
+  await expect(page.getByText("목표 선택이 반영됐습니다.")).toBeVisible();
+}
+
+async function chooseReportOnlyMaintain(page: Page) {
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) =>
+      candidate.request().method() === "POST" &&
+      candidate.url().includes("/coaching/result/maintain")
+    ),
+    page.getByRole("button", { name: "현재 목표 유지" }).click(),
+  ]);
+  await requireSuccessfulMutation(response, "report-only maintain");
+  await expect(page.getByText("목표 선택이 반영됐습니다.")).toBeVisible();
+}
+
+async function requireSuccessfulMutation(
+  response: Response,
+  action: string,
+) {
+  if (response.ok()) return;
+  const body: unknown = await response.json();
+  const code = isRecord(body) && typeof body.code === "string" ? body.code : "UNKNOWN";
+  throw new Error(`${action} failed: HTTP_${response.status()}:${code}`);
 }
 
 function finishPayload(distanceMetres: number | null, ordinal: number): FinishPayload {
