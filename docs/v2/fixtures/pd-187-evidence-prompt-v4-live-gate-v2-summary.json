@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "dataset": "PD187-OPENAI-V4-STAGED-GATE-V2",
+  "harness_base": "8462c1cb62198891ce2767620debdfc4b1524d00",
+  "execution_head": "c4344aac8eac36b9b6f6da67048e7aa3fe0fcaba",
+  "model": "gpt-5.4-mini-2026-03-17",
+  "source": "SYNTHETIC_INPUT_ACTUAL_OPENAI",
+  "production_traffic": false,
+  "prompt_version": "RUN_COACHING_PROMPT_V4",
+  "status": "PASS_WITH_REPORT_ONLY_SEMANTIC_EVIDENCE_UNDER_CITATION",
+  "hard_cap_calls": 12,
+  "provider_calls": 12,
+  "retries": 0,
+  "stopped_early": false,
+  "stages": [
+    {
+      "provider_concurrency": 1,
+      "calls": 4,
+      "successes": 4,
+      "failures": 0,
+      "elapsed_ms": 8905,
+      "latency_p50_ms": 1949,
+      "latency_p95_ms": 2897,
+      "input_tokens": 2200,
+      "output_tokens": 673,
+      "total_tokens": 2873
+    },
+    {
+      "provider_concurrency": 2,
+      "calls": 4,
+      "successes": 4,
+      "failures": 0,
+      "elapsed_ms": 4487,
+      "latency_p50_ms": 2046,
+      "latency_p95_ms": 2435,
+      "input_tokens": 2200,
+      "output_tokens": 683,
+      "total_tokens": 2883
+    },
+    {
+      "provider_concurrency": 4,
+      "calls": 4,
+      "successes": 4,
+      "failures": 0,
+      "elapsed_ms": 2035,
+      "latency_p50_ms": 1635,
+      "latency_p95_ms": 2033,
+      "input_tokens": 2200,
+      "output_tokens": 722,
+      "total_tokens": 2922
+    }
+  ],
+  "aggregate": {
+    "report_only_calls": 6,
+    "proposal_calls": 6,
+    "latency_min_ms": 1463,
+    "latency_p50_ms": 1949,
+    "latency_p95_ms": 2897,
+    "latency_max_ms": 2897,
+    "input_tokens": 6600,
+    "output_tokens": 2078,
+    "total_tokens": 8678,
+    "maximum_total_tokens_per_call": 847,
+    "http_429": 0,
+    "http_5xx": 0,
+    "timeouts": 0,
+    "validation_failures": 0,
+    "unexpected_errors": 0,
+    "cost_risk_signals": 0
+  },
+  "evidence_count_distribution": {
+    "report_only_report": {"3": 1, "4": 5},
+    "proposal_report": {"2": 2, "3": 2, "4": 2},
+    "proposal_proposal": {"2": 4, "3": 1, "4": 1},
+    "four_ref_selection_observed": {
+      "report_only_report": 5,
+      "proposal_report": 2,
+      "proposal_proposal": 1
+    }
+  },
+  "human_review": {
+    "report_only": {
+      "facts_match_input": true,
+      "branch_correct": true,
+      "medical_or_fabricated_claims": false,
+      "evidence_semantic_alignment": "PARTIAL",
+      "finding": "CURRENT_DISTANCE_MISSING_STATEMENT_OMITTED_CURRENT_DISTANCE_OUTCOME_REF"
+    },
+    "proposal": {
+      "facts_match_input": true,
+      "branch_correct": true,
+      "target_within_envelope_and_grid": true,
+      "evidence_semantic_alignment": "PASS",
+      "medical_or_fabricated_claims": false
+    }
+  },
+  "harness_preflight": {
+    "deterministic_tests": 4,
+    "failures": 0,
+    "full_backend_discovered": 339,
+    "full_backend_executed": 229,
+    "full_backend_conditional_skips": 110,
+    "full_backend_failures": 0,
+    "full_backend_errors": 0
+  },
+  "harness_commits": {
+    "fix": "6832c35",
+    "tests": "c4344aa"
+  },
+  "raw_prompt_retained": false,
+  "raw_response_retained": false,
+  "provider_envelope_retained": false,
+  "credential_retained": false,
+  "personal_data_retained": false,
+  "representative_body_retained": false,
+  "production_concurrency_decision": "UNCHANGED_AT_1"
+}

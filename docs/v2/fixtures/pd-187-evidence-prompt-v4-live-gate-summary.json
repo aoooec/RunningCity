@@ -7,6 +7,7 @@
   "production_traffic": false,
   "prompt_version": "RUN_COACHING_PROMPT_V4",
   "status": "STOPPED_UNEXPECTED_LOCAL_AGGREGATION_ERROR",
+  "superseded_by": "docs/v2/fixtures/pd-187-evidence-prompt-v4-live-gate-v2-summary.json",
   "hard_cap_calls": 12,
   "provider_calls": {
     "exact_known": false,

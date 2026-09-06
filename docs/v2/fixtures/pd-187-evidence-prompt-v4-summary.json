@@ -56,8 +56,9 @@
     }
   },
   "actual_openai_gate": {
-    "status": "STOPPED_UNEXPECTED_LOCAL_AGGREGATION_ERROR",
-    "summary": "docs/v2/fixtures/pd-187-evidence-prompt-v4-live-gate-summary.json"
+    "status": "PASS_WITH_REPORT_ONLY_SEMANTIC_EVIDENCE_UNDER_CITATION",
+    "historical_stopped_summary": "docs/v2/fixtures/pd-187-evidence-prompt-v4-live-gate-summary.json",
+    "summary": "docs/v2/fixtures/pd-187-evidence-prompt-v4-live-gate-v2-summary.json"
   },
   "implementation_commit": "bb73358",
   "test_commit": "70a0622"

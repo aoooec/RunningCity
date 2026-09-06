@@ -72,9 +72,62 @@ Production concurrency, timeout/retry policy, Hikari setting, mission
 transition, legacy report, activation path, portfolio, resume, and cover letter
 remain unchanged.
 
+## Approved V4 gate rerun
+
+The user separately approved a rerun only after correcting and locally testing
+the safe aggregation harness. At clean base `8462c1c`, the harness was split
+into deterministic orchestration and an opt-in live adapter. It writes one
+sanitized JSONL record immediately after each completed call; success records
+with a null error code no longer enter a null-rejecting set membership check.
+Four deterministic tests cover all-success, validation failure, transport
+failure, and an unexpected mid-stage stop. They also prove that representative
+text is excluded from incremental records. The full backend then discovered 339
+tests: 229 executed and passed, 110 conditionally skipped, with zero failures or
+errors.
+
+The live rerun used exact execution HEAD
+`c4344aac8eac36b9b6f6da67048e7aa3fe0fcaba`, fixed model
+`gpt-5.4-mini-2026-03-17`, synthetic inputs, a new 12-call hard cap, and no
+retry. All stages passed:
+
+| Concurrency | Valid / calls | Elapsed | Latency p50 / p95 | Tokens |
+|---:|---:|---:|---:|---:|
+| 1 | 4 / 4 | 8.905 s | 1.949 / 2.897 s | 2,873 |
+| 2 | 4 / 4 | 4.487 s | 2.046 / 2.435 s | 2,883 |
+| 4 | 4 / 4 | 2.035 s | 1.635 / 2.033 s | 2,922 |
+
+Across 12 calls, six were REPORT_ONLY and six were PROPOSAL. Schema, domain,
+input-specific evidence subset/uniqueness, branch, and proposal target checks
+all passed. There were zero validation failures, 429, 5xx, timeout, unexpected,
+or cost-risk outcomes. Aggregate usage was 6,600 input, 2,078 output, and 8,678
+total tokens; maximum per-call total was 847. Overall latency was 1.949-second
+p50 and 2.897-second p95.
+
+Four-reference selection was observed five times in REPORT_ONLY report arrays,
+twice in PROPOSAL report arrays, and once in PROPOSAL proposal arrays. This
+confirms that all-four selections pass when all four references are available,
+without forcing every output to use all four.
+
+Human review found the representative PROPOSAL fully consistent with supplied
+facts, evidence, the 5,000..5,500m envelope and 100m grid, with no medical or
+fabricated claim. The representative REPORT_ONLY text also matched all supplied
+facts and the branch, with no medical or fabricated claim, but had one semantic
+under-citation: it stated that current distance was missing without including
+`CURRENT_DISTANCE_OUTCOME` in its three-reference array. This is not a current
+schema/domain failure because the approved contract validates a nonempty unique
+available subset; it remains a prompt-quality observation rather than a reason
+to rewrite policy without a new decision.
+
+The two representative bodies were displayed only in the authorized RunningCity
+task and deleted immediately afterward. They are absent from repository,
+evidence, and raw logs. The retained machine-readable aggregate is
+`docs/v2/fixtures/pd-187-evidence-prompt-v4-live-gate-v2-summary.json`.
+
 ## Commits
 
 - implementation: `bb73358` (`feat(report): align evidence refs with input availability`)
 - tests: `70a0622` (`test(report): cover dynamic evidence selections`)
+- live harness fix: `6832c35` (`fix(report): harden prompt v4 live gate audit`)
+- live harness tests: `c4344aa` (`test(report): verify prompt v4 live gate stops safely`)
 - machine-readable summary:
   `docs/v2/fixtures/pd-187-evidence-prompt-v4-summary.json`
