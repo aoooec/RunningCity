@@ -202,7 +202,18 @@ async function finishRun(page: Page, distanceMetres: number | null, ordinal: num
 
 async function submitReflection(page: Page) {
   await expect(page.getByRole("button", { name: "회고 저장" })).toBeVisible();
-  await page.getByRole("button", { name: "회고 저장" }).click();
+  const [response] = await Promise.all([
+    page.waitForResponse((candidate) =>
+      candidate.request().method() === "PUT" &&
+      candidate.url().includes("/reflection")
+    ),
+    page.getByRole("button", { name: "회고 저장" }).click(),
+  ]);
+  if (!response.ok()) {
+    const body: unknown = await response.json();
+    const code = isRecord(body) && typeof body.code === "string" ? body.code : "UNKNOWN";
+    throw new Error(`reflection submit failed: HTTP_${response.status()}:${code}`);
+  }
 }
 
 function finishPayload(distanceMetres: number | null, ordinal: number): FinishPayload {

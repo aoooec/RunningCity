@@ -457,14 +457,12 @@ def main() -> int:
                 content = path.read_bytes()
                 matching = [secret for secret in REDACTIONS if secret.encode() in content]
                 if matching:
-                    try:
-                        redacted = content.decode("utf-8")
-                        for secret in matching:
-                            redacted = redacted.replace(secret, "[REDACTED]")
-                        path.write_text(redacted, encoding="utf-8")
-                    except UnicodeDecodeError:
-                        path.unlink()
-                    status, reason = "STOP", "RAW_SECRET_SCAN_FAILED"
+                    redacted = content.decode("utf-8", errors="replace")
+                    for secret in matching:
+                        redacted = redacted.replace(secret, "[REDACTED]")
+                    path.write_text(redacted, encoding="utf-8")
+                    if any(secret.encode() in path.read_bytes() for secret in REDACTIONS):
+                        status, reason = "STOP", "RAW_SECRET_SCAN_FAILED"
         cleanup = {
             "status": status,
             "reason": reason,
