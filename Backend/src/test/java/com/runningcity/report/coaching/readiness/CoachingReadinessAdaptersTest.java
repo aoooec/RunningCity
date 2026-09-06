@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -49,15 +50,22 @@ class CoachingReadinessAdaptersTest {
     }
 
     @Test
-    void schedulerInvokesOneReconciliationAndContainsInfrastructureFailure() {
+    void schedulerInvokesBoundedReconciliationAndContainsInfrastructureFailure() {
         CoachingReadinessReconciler reconciler = mock(CoachingReadinessReconciler.class);
         CoachingReadinessReconciliationScheduler scheduler =
-                new CoachingReadinessReconciliationScheduler(reconciler);
+                new CoachingReadinessReconciliationScheduler(reconciler, 1);
+        when(reconciler.reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.MISSING_REFLECTION_WAIT
+        )).thenReturn(CoachingReadinessReconciler.ReconciliationOutcome.NO_CANDIDATE);
 
         scheduler.reconcileOne();
-        verify(reconciler).reconcileOne();
+        verify(reconciler).reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.MISSING_REFLECTION_WAIT
+        );
 
-        when(reconciler.reconcileOne()).thenThrow(new IllegalStateException("private detail"));
+        when(reconciler.reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.MISSING_REFLECTION_WAIT
+        )).thenThrow(new IllegalStateException("private detail"));
         List<ILoggingEvent> events = capture(
                 CoachingReadinessReconciliationScheduler.class,
                 scheduler::reconcileOne
@@ -68,6 +76,41 @@ class CoachingReadinessAdaptersTest {
                 events.getFirst().getFormattedMessage()
         );
         assertNull(events.getFirst().getThrowableProxy());
+    }
+
+    @Test
+    void schedulerRotatesFairlyAcrossRecoveryKindsWithinOneBatch() {
+        CoachingReadinessReconciler reconciler = mock(CoachingReadinessReconciler.class);
+        CoachingReadinessReconciliationScheduler scheduler =
+                new CoachingReadinessReconciliationScheduler(reconciler, 4);
+        when(reconciler.reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.MISSING_REFLECTION_WAIT
+        )).thenReturn(
+                CoachingReadinessReconciler.ReconciliationOutcome.REFLECTION_WAIT_STARTED,
+                CoachingReadinessReconciler.ReconciliationOutcome.NO_CANDIDATE
+        );
+        when(reconciler.reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.DUE_REFLECTION_TIMEOUT
+        )).thenReturn(CoachingReadinessReconciler.ReconciliationOutcome.REFLECTION_TIMED_OUT);
+        when(reconciler.reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.READY_SOURCE
+        )).thenReturn(CoachingReadinessReconciler.ReconciliationOutcome.SOURCE_SET_ACTIVATED);
+
+        scheduler.reconcileOne();
+
+        var order = org.mockito.Mockito.inOrder(reconciler);
+        order.verify(reconciler).reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.MISSING_REFLECTION_WAIT
+        );
+        order.verify(reconciler).reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.DUE_REFLECTION_TIMEOUT
+        );
+        order.verify(reconciler).reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.READY_SOURCE
+        );
+        order.verify(reconciler).reconcileOneStartingWith(
+                CoachingReadinessReconciler.Preference.MISSING_REFLECTION_WAIT
+        );
     }
 
     @Test
@@ -86,6 +129,26 @@ class CoachingReadinessAdaptersTest {
 
         verify(repository).startNextMissingReflectionWait();
         verify(repository).transitionNextDueReflection();
+        verifyNoInteractions(activator);
+    }
+
+    @Test
+    void preferredDueTimeoutIsNotStarvedByMissingWaitRows() {
+        CoachingReadinessRepository repository = mock(CoachingReadinessRepository.class);
+        CoachingReadinessActivator activator = mock(CoachingReadinessActivator.class);
+        CoachingReadinessReconciler reconciler =
+                new CoachingReadinessReconciler(repository, activator);
+        when(repository.transitionNextDueReflection()).thenReturn(Optional.of(17L));
+
+        assertEquals(
+                CoachingReadinessReconciler.ReconciliationOutcome.REFLECTION_TIMED_OUT,
+                reconciler.reconcileOneStartingWith(
+                        CoachingReadinessReconciler.Preference.DUE_REFLECTION_TIMEOUT
+                )
+        );
+
+        verify(repository).transitionNextDueReflection();
+        verify(repository, never()).startNextMissingReflectionWait();
         verifyNoInteractions(activator);
     }
 

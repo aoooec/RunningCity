@@ -14,18 +14,46 @@ public class CoachingReadinessReconciler {
 
     @Transactional
     public ReconciliationOutcome reconcileOne() {
-        if (repository.startNextMissingReflectionWait().isPresent()) {
-            return ReconciliationOutcome.REFLECTION_WAIT_STARTED;
+        return reconcileOneStartingWith(Preference.MISSING_REFLECTION_WAIT);
+    }
+
+    @Transactional
+    public ReconciliationOutcome reconcileOneStartingWith(Preference preferred) {
+        Preference candidate = preferred;
+        for (int index = 0; index < Preference.values().length; index++) {
+            Optional<ReconciliationOutcome> outcome = reconcile(candidate);
+            if (outcome.isPresent()) return outcome.orElseThrow();
+            candidate = candidate.next();
         }
-        if (repository.transitionNextDueReflection().isPresent()) {
-            return ReconciliationOutcome.REFLECTION_TIMED_OUT;
+        return ReconciliationOutcome.NO_CANDIDATE;
+    }
+
+    private Optional<ReconciliationOutcome> reconcile(Preference preference) {
+        return switch (preference) {
+            case MISSING_REFLECTION_WAIT ->
+                    repository.startNextMissingReflectionWait()
+                            .map(ignored -> ReconciliationOutcome.REFLECTION_WAIT_STARTED);
+            case DUE_REFLECTION_TIMEOUT ->
+                    repository.transitionNextDueReflection()
+                            .map(ignored -> ReconciliationOutcome.REFLECTION_TIMED_OUT);
+            case READY_SOURCE -> {
+                Optional<CoachingReadinessSource> source = repository.claimNextReadySource();
+                if (source.isEmpty()) yield Optional.empty();
+                activator.activateClaimed(source.orElseThrow());
+                yield Optional.of(ReconciliationOutcome.SOURCE_SET_ACTIVATED);
+            }
+        };
+    }
+
+    public enum Preference {
+        MISSING_REFLECTION_WAIT,
+        DUE_REFLECTION_TIMEOUT,
+        READY_SOURCE;
+
+        public Preference next() {
+            Preference[] values = values();
+            return values[(ordinal() + 1) % values.length];
         }
-        Optional<CoachingReadinessSource> source = repository.claimNextReadySource();
-        if (source.isEmpty()) {
-            return ReconciliationOutcome.NO_CANDIDATE;
-        }
-        activator.activateClaimed(source.orElseThrow());
-        return ReconciliationOutcome.SOURCE_SET_ACTIVATED;
     }
 
     public enum ReconciliationOutcome {
