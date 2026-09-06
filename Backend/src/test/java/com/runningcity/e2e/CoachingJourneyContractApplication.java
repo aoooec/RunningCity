@@ -191,7 +191,8 @@ public final class CoachingJourneyContractApplication {
         Map<String, Object> expireReflection(@PathVariable long sessionId) {
             int updated = jdbc.sql("""
                     UPDATE run_session
-                       SET reflection_deadline_at = clock_timestamp() - INTERVAL '1 second'
+                       SET reflection_terminal_reason = 'TIMED_OUT',
+                           reflection_terminal_at = reflection_deadline_at
                      WHERE session_id = :sessionId
                        AND reflection_terminal_reason IS NULL
                     """)
