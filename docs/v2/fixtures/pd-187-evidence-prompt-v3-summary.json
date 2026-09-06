@@ -58,32 +58,59 @@
     },
     "static_ai_recovery_contract": "PASS"
   },
-  "actual_probe_plan": {
-    "executed": false,
+  "actual_probe": {
+    "executed": true,
+    "exact_head": "4228f1c425119c725a2972e7be7958cc0ba7d588",
     "model": "gpt-5.4-mini-2026-03-17",
     "retries": 0,
     "hard_cap": 12,
+    "provider_calls": 2,
+    "stopped_on": "OUTPUT_EVIDENCE",
     "stages": [
       {
         "purpose": "PROMPT_RELIABILITY",
         "concurrency": 1,
-        "calls": 4
+        "planned_calls": 4,
+        "submitted_calls": 2,
+        "completed_calls": 2,
+        "successes": 1,
+        "failures": 1,
+        "elapsed_millis": 4542,
+        "latency_p50_millis": 2062,
+        "latency_p95_millis": 2477,
+        "successful_input_tokens": 431,
+        "successful_output_tokens": 77,
+        "successful_total_tokens": 508,
+        "failure_code": "VALIDATION_DOMAIN",
+        "validation_detail": "OUTPUT_EVIDENCE"
       },
       {
         "purpose": "CONCURRENCY_2_COMPARISON",
         "concurrency": 2,
-        "calls": 4,
-        "requires_previous_stage_pass": true
+        "planned_calls": 4,
+        "executed": false,
+        "blocked_by_previous_stage": true
       },
       {
         "purpose": "CONCURRENCY_4_COMPARISON",
         "concurrency": 4,
-        "calls": 4,
-        "requires_previous_stage_pass": true
+        "planned_calls": 4,
+        "executed": false,
+        "blocked_by_previous_stage": true
       }
     ],
-    "stop_on_any_contract_or_operational_failure": true,
-    "raw_prompt_or_response_retention": false
+    "http_429": 0,
+    "http_5xx": 0,
+    "timeouts": 0,
+    "unexpected_errors": 0,
+    "cost_risk": 0,
+    "failed_call_usage_known": false,
+    "report_only_representative_displayed_in_task": true,
+    "proposal_representative_available": false,
+    "raw_prompt_or_response_retention": false,
+    "credential_or_personal_data_retention": false,
+    "diagnosis": "LIVE_MODEL_EVIDENCE_CARDINALITY_ZERO_OR_FOUR_WITH_ALL_FOUR_REFS_AVAILABLE",
+    "production_concurrency_decision": "KEEP_1"
   },
   "production_provider_concurrency": 1,
   "hikari_maximum_pool_size": 10,

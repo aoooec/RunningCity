@@ -68,32 +68,45 @@ database-dependent tests were conditionally skipped, and there were zero
 failures or errors. Production/local profile and sensitive-log safety tests
 passed 8/8 within that run. The static AI recovery contract also passed.
 
-## Proposed actual probe, not yet executed
+## Actual prompt reliability gate
 
-The prompt behavior gate and concurrency comparison remain separate decisions
-inside one bounded plan using fixed model `gpt-5.4-mini-2026-03-17`, synthetic
-inputs, no retry, and a total hard cap of 12 provider calls:
+The user approved the bounded plan at exact clean HEAD
+`4228f1c425119c725a2972e7be7958cc0ba7d588`, fixed model
+`gpt-5.4-mini-2026-03-17`, synthetic inputs only, no retries, and a total hard
+cap of 12 provider calls. The sequential concurrency-1 gate ordered two
+REPORT_ONLY cases before two PROPOSAL cases.
 
-1. Prompt reliability gate: four sequential calls at concurrency 1, covering
-   two REPORT_ONLY and two PROPOSAL inputs with different dynamic evidence
-   lists. All four must pass schema/domain validity, evidence cardinality,
-   uniqueness, availability, branch correctness, and target envelope/grid.
-2. Concurrency-2 comparison: only after the reliability gate passes, four calls
-   at concurrency 2 with the same automatic checks.
-3. Concurrency-4 comparison: only after the concurrency-2 stage passes, four
-   calls at concurrency 4 with the same automatic checks.
+The first REPORT_ONLY case passed strict schema, domain, evidence, and branch
+validation. The second REPORT_ONLY case failed with `VALIDATION_DOMAIN` and
+allowlisted detail `OUTPUT_EVIDENCE`. The gate stopped immediately after two
+provider calls. Neither PROPOSAL case nor the concurrency-2 or concurrency-4
+comparison ran. Retry amplification was zero.
 
-Any validation detail, wrong branch or target, 429, 5xx, timeout, unexpected
-error, or cost risk stops all later stages. All requests already admitted within
-a concurrent stage may finish, but no replacement or retry is allowed. Evidence
-retains only aggregate counts, safe codes/details, latency, token metadata, and
-a checksum—never raw prompts, responses, credentials, or personal data.
+The observed concurrency-1 aggregate was one success and one failure over
+4.542 seconds, with 2.062-second p50 and 2.477-second p95 latency. Safe metadata
+from the successful call reported 431 input, 77 output, and 508 total tokens.
+Failed-call usage was unavailable, so these values are lower bounds and no cost
+estimate is claimed. There were no observed 429, 5xx, timeout, unexpected-error,
+model-mismatch, or cost-risk outcomes before the required stop.
 
-This local work proves deterministic contract enforcement and fake-provider
-integration. It does not yet prove that the fixed live model follows V3, that
-concurrency above 1 is production-safe, or that Korean coaching prose meets a
-human quality bar. Human prose review would require a separately approved
-response disclosure and retention boundary.
+The failed case exposed all four globally valid evidence references as actually
+available. Because duplicate or unknown enum values fail earlier at the strict
+schema boundary, this `OUTPUT_EVIDENCE` result narrows the remaining cause to
+cardinality: the report evidence array contained either zero or four values.
+The privacy boundary intentionally does not distinguish which. V3 therefore did
+not establish reliable live-model compliance when four evidence choices are
+available, even though the local deterministic and fake-provider contracts pass.
+
+One validated REPORT_ONLY response was displayed only in the authorized
+RunningCity task for human inspection. No PROPOSAL call completed, so no honest
+PROPOSAL representative existed to display. No response body, provider envelope,
+prompt, credential, or personal data was written to the repository, logs, or
+evidence. The temporary standalone harness retained no generated response and
+was removed after execution.
+
+Production provider concurrency remains 1 and Hikari remains 10. A new prompt
+change or another actual call requires a separate decision; this run does not
+support raising production concurrency.
 
 ## Commits and evidence
 
@@ -101,4 +114,3 @@ response disclosure and retention boundary.
 - tests: `56a7bef` (`test(report): verify evidence prompt contract`)
 - machine-readable summary:
   `docs/v2/fixtures/pd-187-evidence-prompt-v3-summary.json`
-
