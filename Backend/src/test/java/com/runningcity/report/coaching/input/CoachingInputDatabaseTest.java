@@ -97,9 +97,11 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -1045,6 +1047,77 @@ class CoachingInputDatabaseTest {
     }
 
     @Test
+    void rejectedProviderHandoffPersistsRetryableInfrastructureOutcomeWithoutCallingProvider() {
+        try (Fixture fixture = fixture(); ExecutorService executor = new RejectingExecutor()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            CoachingGenerationJobCreationService creation = fixture.creation(3);
+            new TransactionTemplate(fixture.context.getBean(PlatformTransactionManager.class))
+                    .executeWithoutResult(status -> creation.createPendingFromSourceSet(
+                            source.sourceSetId()
+                    ).orElseThrow());
+            java.util.concurrent.atomic.AtomicInteger providerCalls =
+                    new java.util.concurrent.atomic.AtomicInteger();
+            AiModelPort provider = new AiModelPort() {
+                @Override
+                public AiModelResult generate(
+                        com.runningcity.report.job.port.AiModelRequest request,
+                        Duration timeout
+                ) {
+                    providerCalls.incrementAndGet();
+                    throw new AssertionError("rejected task reached provider");
+                }
+
+                @Override
+                public Optional<AiProviderRequestAudit> requestAudit(
+                        com.runningcity.report.job.port.AiModelRequest request
+                ) {
+                    return Optional.of(new AiProviderRequestAudit(
+                            "2", "RUN_COACHING_PROMPT_V2", request.canonicalSha256()
+                    ));
+                }
+            };
+            AiJobWorker worker = new AiJobWorker(
+                    "rejected-handoff-db",
+                    new AiGenerationJobClaimRepository(fixture.jdbc),
+                    new AiJobAttemptService(fixture.jdbc),
+                    new AiJobRetryPolicy(List.of(
+                            Duration.ofSeconds(30), Duration.ofMinutes(2)
+                    )),
+                    provider, Duration.ofSeconds(1), Duration.ofSeconds(2),
+                    AiJobWorker.ClaimScope.COACHING, Clock.systemUTC(), executor
+            );
+
+            assertEquals(AiJobWorker.RunOutcome.FAILED_RETRYABLE, worker.runOne());
+            assertEquals(0, providerCalls.get());
+            assertEquals("FAILED_RETRYABLE", fixture.scalarString("""
+                    SELECT state FROM ai_generation_job WHERE session_id=:session
+                    """, source.currentSessionId()));
+            assertEquals("FAILED_RETRYABLE", fixture.scalarString("""
+                    SELECT attempt.outcome FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session
+                    """, source.currentSessionId()));
+            assertEquals("INFRASTRUCTURE_TEMPORARY", fixture.scalarString("""
+                    SELECT attempt.error_code FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session
+                    """, source.currentSessionId()));
+            assertEquals(1, fixture.jdbc.sql("""
+                    SELECT attempt.provider_call_count FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session
+                    """).param("session", source.currentSessionId())
+                    .query(Integer.class).single());
+            assertEquals(1L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_job
+                    WHERE session_id=:session AND next_attempt_at IS NOT NULL
+                    """).param("session", source.currentSessionId())
+                    .query(Long.class).single());
+        }
+    }
+
+    @Test
     void coachingValidationFailureIsFinalWithoutAnyPersistedResult() {
         try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             long owner = fixture.user(); SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
@@ -1967,6 +2040,37 @@ class CoachingInputDatabaseTest {
     }
 
     private record Run(long sessionId, long snapshotId) {
+    }
+
+    private static final class RejectingExecutor extends AbstractExecutorService {
+        @Override
+        public void shutdown() {
+        }
+
+        @Override
+        public List<Runnable> shutdownNow() {
+            return List.of();
+        }
+
+        @Override
+        public boolean isShutdown() {
+            return false;
+        }
+
+        @Override
+        public boolean isTerminated() {
+            return false;
+        }
+
+        @Override
+        public boolean awaitTermination(long timeout, TimeUnit unit) {
+            return true;
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            throw new RejectedExecutionException("deterministic provider handoff rejection");
+        }
     }
 
     private record SourceSet(

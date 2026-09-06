@@ -75,6 +75,30 @@ class CoachingJobDispatcherTest {
         verify(recovery, atLeast(3)).releaseDueCoachingRetries(any());
     }
 
+    @Test
+    void retryableBacklogReschedulesOnlyAtDrainBoundThenWaitsForRecoveryWake()
+            throws Exception {
+        AiJobRecoveryScheduler recovery = mock(AiJobRecoveryScheduler.class);
+        AiJobWorker worker = mock(AiJobWorker.class);
+        CountDownLatch emptyObserved = new CountDownLatch(1);
+        AtomicInteger calls = new AtomicInteger();
+        when(worker.runOne()).thenAnswer(ignored -> {
+            if (calls.incrementAndGet() <= 60) {
+                return AiJobWorker.RunOutcome.FAILED_RETRYABLE;
+            }
+            emptyObserved.countDown();
+            return AiJobWorker.RunOutcome.NO_JOB;
+        });
+        CoachingJobDispatcher dispatcher = dispatcher(recovery, worker, 32);
+
+        dispatcher.wake();
+
+        assertTrue(emptyObserved.await(2, TimeUnit.SECONDS));
+        verify(worker, times(61)).runOne();
+        verify(recovery, times(2)).recoverExpiredCoachingLeases(any());
+        verify(recovery, times(2)).releaseDueCoachingRetries(any());
+    }
+
     private CoachingJobDispatcher dispatcher(
             AiJobRecoveryScheduler recovery,
             AiJobWorker worker,

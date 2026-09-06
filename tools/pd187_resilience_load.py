@@ -142,7 +142,9 @@ def execute(profile: str, suite: str, output_dir: Path) -> None:
             "PD187_COMMIT": commit,
         })
         tests = TEST_CLASS
-        if profile == "baseline" or suite == "provider":
+        if suite == "pool":
+            tests += ".databasePoolContentionWithRealisticPhoneFinishPayloads"
+        elif profile == "baseline" or suite == "provider":
             tests += ".controlledProviderLatencyDegradationBeforeOrAfter"
         output = run([
             "bash", "Backend/gradlew", "-p", "Backend", "test",
@@ -177,7 +179,9 @@ def execute(profile: str, suite: str, output_dir: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("baseline", "improved"), required=True)
-    parser.add_argument("--suite", choices=("provider", "all"), default="all")
+    parser.add_argument(
+        "--suite", choices=("provider", "all", "pool"), default="all"
+    )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
