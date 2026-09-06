@@ -24,9 +24,13 @@ class Pd187WorkerDispatchLoadTest {
     @Test
     void syntheticBacklogDrainsImmediatelyAtDefaultAndConfiguredConcurrency()
             throws Exception {
-        LoadResult productionDefault = runLoad(1);
-        LoadResult configuredParallel = runLoad(4);
+        LoadResult threeJobSentinel = runLoad(1, 3);
+        LoadResult productionDefault = runLoad(1, JOBS);
+        LoadResult configuredParallel = runLoad(4, JOBS);
 
+        assertEquals(3, threeJobSentinel.completed());
+        assertEquals(1, threeJobSentinel.maxActive());
+        assertTrue(threeJobSentinel.elapsedMillis() < 1_000);
         assertEquals(JOBS, productionDefault.completed());
         assertEquals(1, productionDefault.maxActive());
         assertTrue(productionDefault.elapsedMillis() < 10_000);
@@ -38,20 +42,22 @@ class Pd187WorkerDispatchLoadTest {
         System.out.printf(
                 "PD187_DISPATCH_LOAD fake_provider=true external_api_calls=0 "
                         + "jobs=%d delay_ms=%d default_concurrency_elapsed_ms=%d "
-                        + "configured_concurrency_4_elapsed_ms=%d%n",
+                        + "configured_concurrency_4_elapsed_ms=%d "
+                        + "three_job_sentinel_elapsed_ms=%d%n",
                 JOBS, FAKE_PROVIDER_MILLIS,
-                productionDefault.elapsedMillis(), configuredParallel.elapsedMillis()
+                productionDefault.elapsedMillis(), configuredParallel.elapsedMillis(),
+                threeJobSentinel.elapsedMillis()
         );
     }
 
-    private LoadResult runLoad(int concurrency) throws Exception {
+    private LoadResult runLoad(int concurrency, int jobs) throws Exception {
         AiJobRecoveryScheduler recovery = mock(AiJobRecoveryScheduler.class);
         AiJobWorker worker = mock(AiJobWorker.class);
-        AtomicInteger remaining = new AtomicInteger(JOBS);
+        AtomicInteger remaining = new AtomicInteger(jobs);
         AtomicInteger completed = new AtomicInteger();
         AtomicInteger active = new AtomicInteger();
         AtomicInteger maxActive = new AtomicInteger();
-        CountDownLatch completedAll = new CountDownLatch(JOBS);
+        CountDownLatch completedAll = new CountDownLatch(jobs);
         CountDownLatch emptyObserved = new CountDownLatch(1);
         when(worker.runOne()).thenAnswer(ignored -> {
             if (remaining.getAndDecrement() <= 0) {
