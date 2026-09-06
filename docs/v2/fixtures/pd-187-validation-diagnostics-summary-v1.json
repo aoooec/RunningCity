@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "dataset": "PD187-VALIDATION-DIAGNOSTICS-SUMMARY-V1",
+  "source_head": "7c9a13de772d9918b2fe80fd8ae477b380a863ff",
+  "external_api_calls": 0,
+  "production_traffic": false,
+  "normal_result_persistence_unchanged": true,
+  "durable_audit": {
+    "migration": "V20__coaching_provider_validation_detail.sql",
+    "table": "ai_generation_attempt",
+    "column": "provider_validation_detail_code",
+    "nullable": true,
+    "public_api_exposed": false,
+    "job_last_error_remains_coarse": true,
+    "raw_prompt_retained": false,
+    "raw_response_retained": false,
+    "free_text_retained": false,
+    "identity_retained_in_detail": false,
+    "allowed_details": [
+      "RESPONSE_TOO_LARGE",
+      "RESPONSE_BOM",
+      "RESPONSE_UTF8",
+      "RESPONSE_BLANK",
+      "RESPONSE_MALFORMED_JSON",
+      "RESPONSE_DUPLICATE_KEY",
+      "RESPONSE_TRAILING_TOKEN",
+      "RESPONSE_SHAPE",
+      "OUTPUT_BRANCH",
+      "OUTPUT_TEXT",
+      "OUTPUT_EVIDENCE",
+      "PROPOSAL_SHAPE",
+      "PROPOSAL_CONSTRAINT",
+      "TARGET_RANGE",
+      "TARGET_GRID"
+    ]
+  },
+  "structured_logging": {
+    "transition_event": "ai_job_attempt_failed",
+    "persistence_error_event": "ai_job_attempt_persist_failed",
+    "handled_validation_and_transient_level": "WARN",
+    "unexpected_internal_and_persistence_level": "ERROR",
+    "one_transition_log_per_attempt_failure": true,
+    "stack_trace_retained": false,
+    "user_or_session_identifier_logged": false,
+    "raw_provider_content_logged": false,
+    "external_logging_stack_added": false
+  },
+  "configuration": {
+    "base_show_sql": false,
+    "base_hibernate_format_sql": false,
+    "base_spring_web_level": "INFO",
+    "base_spring_redis_level": "INFO",
+    "base_application_level": "INFO",
+    "local_profile_opt_in_show_sql": true,
+    "local_profile_opt_in_debug": true,
+    "secret_environment_bindings_unchanged": true,
+    "provider_concurrency_default": 1,
+    "hikari_maximum_pool_size_observed": 10
+  },
+  "verification": {
+    "detail_mapping": "PASS",
+    "coarse_detail_compatibility": "PASS",
+    "attempt_failure_persistence": "PASS",
+    "normal_success_detail_null": "PASS",
+    "database_check_allowlist": "PASS",
+    "flyway_clean_upgrade": "PASS",
+    "flyway_v19_to_v20_adoption": "PASS",
+    "public_response_shape": "PASS",
+    "log_level_and_fields": "PASS",
+    "log_canary_non_exposure": "PASS",
+    "base_and_local_profile_activation": "PASS"
+  },
+  "next_actual_probe_requires_direct_approval": {
+    "model": "gpt-5.4-mini-2026-03-17",
+    "maximum_calls": 12,
+    "retries": 0,
+    "stages": [
+      {
+        "name": "SEQUENTIAL_RELIABILITY_GATE",
+        "provider_concurrency": 1,
+        "calls": 4
+      },
+      {
+        "name": "CONCURRENCY_2_COMPARISON",
+        "provider_concurrency": 2,
+        "calls": 4,
+        "requires_previous_stage_pass": true
+      },
+      {
+        "name": "CONCURRENCY_4_COMPARISON",
+        "provider_concurrency": 4,
+        "calls": 4,
+        "requires_previous_stage_pass": true
+      }
+    ],
+    "stage_pass": "ALL_CALLS_SCHEMA_AND_DOMAIN_VALID_WITH_NO_OPERATIONAL_ERROR",
+    "stop_on": [
+      "VALIDATION_DETAIL",
+      "HTTP_429",
+      "HTTP_5XX",
+      "TIMEOUT",
+      "UNEXPECTED_ERROR",
+      "COST_RISK"
+    ],
+    "raw_prompt_or_response_retention": false
+  }
+}
