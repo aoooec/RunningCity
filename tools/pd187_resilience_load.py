@@ -144,6 +144,8 @@ def execute(profile: str, suite: str, output_dir: Path) -> None:
         tests = TEST_CLASS
         if suite == "pool":
             tests += ".databasePoolContentionWithRealisticPhoneFinishPayloads"
+        elif suite == "concurrency":
+            tests += ".providerConcurrencyOneTwoFourSeparatesCapacityModels"
         elif profile == "baseline" or suite == "provider":
             tests += ".controlledProviderLatencyDegradationBeforeOrAfter"
         output = run([
@@ -180,7 +182,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--profile", choices=("baseline", "improved"), required=True)
     parser.add_argument(
-        "--suite", choices=("provider", "all", "pool"), default="all"
+        "--suite", choices=("provider", "all", "pool", "concurrency"), default="all"
     )
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()

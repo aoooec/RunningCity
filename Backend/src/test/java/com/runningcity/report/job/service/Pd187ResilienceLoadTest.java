@@ -139,6 +139,168 @@ class Pd187ResilienceLoadTest {
     }
 
     @Test
+    void providerConcurrencyOneTwoFourSeparatesCapacityModels() throws Exception {
+        FinishStageResult finishBaseline = runConcurrencyFinishBaseline();
+        ArrayNode capacityOne = JSON.createArrayNode();
+        ArrayNode parallelCapacity = JSON.createArrayNode();
+        for (int concurrency : List.of(1, 2, 4)) {
+            capacityOne.add(runConcurrencyScenario(
+                    "capacity-one", concurrency, 1, finishBaseline
+            ));
+            parallelCapacity.add(runConcurrencyScenario(
+                    "parallel", concurrency, concurrency, finishBaseline
+            ));
+        }
+
+        ObjectNode result = baseResult(
+                "PD187-PROVIDER-CONCURRENCY-COMPARISON-V1", "BOUNDED_HANDOFF"
+        );
+        result.put("classification", "LOCAL_FAKE_PLANNING_DIAGNOSTIC");
+        result.put("jobs_per_scenario", 60);
+        result.put("provider_service_latency_millis", 100);
+        result.put("realistic_finish_gps_points", 900);
+        result.put("realistic_finish_concurrency", 25);
+        result.put("external_api_calls", 0);
+        result.set("finish_without_worker", finishBaseline.json());
+        result.set("artificial_provider_capacity_1", capacityOne);
+        result.set("parallel_provider_capacity_equals_concurrency", parallelCapacity);
+        writeResult("provider-concurrency", result);
+    }
+
+    private FinishStageResult runConcurrencyFinishBaseline() throws Exception {
+        PoolMetricRecorder metrics = new PoolMetricRecorder();
+        try (Fixture fixture = new Fixture(
+                System.getenv("AI_RECOVERY_DB_URL"),
+                System.getenv("AI_RECOVERY_DB_USER"),
+                System.getenv("AI_RECOVERY_DB_PASSWORD"),
+                metrics
+        )) {
+            PreparedFinishStage stage = fixture.prepareFinishStage(
+                    "concurrency-finish-baseline", 25, 900
+            );
+            fixture.awaitPoolReady();
+            metrics.reset();
+            try (PoolSampler sampler = new PoolSampler(fixture.dataSource)) {
+                sampler.start();
+                FinishStageResult result = runFinishStage(stage, metrics, sampler);
+                sampler.stop();
+                assertEquals(0, result.errors());
+                assertEquals(0, result.connectionTimeouts());
+                return result;
+            }
+        }
+    }
+
+    private ObjectNode runConcurrencyScenario(
+            String capacityModel,
+            int concurrency,
+            int fakeCapacity,
+            FinishStageResult finishBaseline
+    ) throws Exception {
+        PoolMetricRecorder metrics = new PoolMetricRecorder();
+        try (Fixture fixture = new Fixture(
+                System.getenv("AI_RECOVERY_DB_URL"),
+                System.getenv("AI_RECOVERY_DB_USER"),
+                System.getenv("AI_RECOVERY_DB_PASSWORD"),
+                metrics
+        )) {
+            String tag = "provider-" + capacityModel + "-c" + concurrency;
+            JobBatch batch = fixture.createReadyJobs(
+                    tag, constantProfile(60, 100)
+            );
+            PreparedFinishStage finishStage = fixture.prepareFinishStage(
+                    tag + "-finish", 25, 900
+            );
+            DeterministicFakePort fake = new DeterministicFakePort(
+                    batch.scenarioBySha(), fakeCapacity
+            );
+            InstrumentedProviderExecutor provider =
+                    new InstrumentedProviderExecutor(concurrency);
+            ExecutorService coordinator = Executors.newSingleThreadExecutor();
+            ExecutorService dispatch = Executors.newFixedThreadPool(concurrency);
+            CoachingWorkerProperties properties = new CoachingWorkerProperties();
+            properties.setProviderConcurrency(concurrency);
+            AiJobWorker worker = new AiJobWorker(
+                    "pd187-concurrency-" + concurrency,
+                    new AiGenerationJobClaimRepository(fixture.jdbc()),
+                    new AiJobAttemptService(fixture.jdbc()),
+                    new AiJobRetryPolicy(properties.getBackoff()), fake,
+                    Duration.ofSeconds(5), Duration.ofSeconds(1),
+                    Duration.ofSeconds(10), AiJobWorker.ClaimScope.COACHING,
+                    Clock.systemUTC(), provider
+            );
+            CoachingJobDispatcher dispatcher = new CoachingJobDispatcher(
+                    new AiJobRecoveryScheduler(fixture.jdbc()), worker, properties,
+                    Clock.systemUTC(), coordinator, dispatch
+            );
+            fixture.awaitPoolReady();
+            metrics.reset();
+            long deadlocksBefore = fixture.deadlocks();
+            Instant startedAt = Instant.now();
+            try (fake; provider; coordinator; dispatch;
+                 PoolSampler sampler = new PoolSampler(fixture.dataSource)) {
+                sampler.start();
+                dispatcher.wake();
+                FinishStageResult finish = runFinishStage(
+                        finishStage, metrics, sampler
+                );
+                long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+                while (System.nanoTime() < deadline
+                        && fixture.terminalCount(tag) < batch.size()) {
+                    sleep(Duration.ofMillis(10));
+                }
+                sampler.stop();
+                BatchStats stats = fixture.stats(tag);
+                long elapsed = fixture.workerElapsedMillis(tag, startedAt);
+                long deadlocks = fixture.deadlocks() - deadlocksBefore;
+
+                assertEquals(60, stats.succeeded());
+                assertEquals(0, stats.failedFinal());
+                assertEquals(0, stats.retryableAttemptOutcomes());
+                assertEquals(60, stats.providerCalls());
+                assertEquals(60, fake.calls());
+                assertEquals(0, stats.duplicateAttemptCalls());
+                assertEquals(0, finish.errors());
+                assertEquals(0, finish.connectionTimeouts());
+                assertEquals(0L, deadlocks);
+
+                ObjectNode result = JSON.createObjectNode();
+                result.put("capacity_model", capacityModel);
+                result.put("provider_concurrency", concurrency);
+                result.put("provider_executor_threads", concurrency);
+                result.put("provider_executor_queue_capacity", concurrency);
+                result.put("fake_provider_capacity", fakeCapacity);
+                result.put("succeeded", stats.succeeded());
+                result.put("failed_final", stats.failedFinal());
+                result.put("retryable_attempts", stats.retryableAttemptOutcomes());
+                result.put("actual_provider_calls", fake.calls());
+                result.put("elapsed_millis", elapsed);
+                result.put("throughput_jobs_per_second",
+                        elapsed == 0 ? 0.0 : stats.succeeded() * 1_000.0 / elapsed);
+                result.set("provider_queue_start_wait_millis",
+                        latencyJson(provider.queueStartWaitMillis()));
+                result.set("provider_latency_millis",
+                        latencyJson(fake.providerLatencyMillis()));
+                result.set("provider_capacity_wait_millis",
+                        latencyJson(fake.capacityWaitMillis()));
+                result.set("database_job_queue_age_to_attempt_millis",
+                        latencyJson(stats.queueWaitMillis()));
+                result.set("end_to_end_queue_age_millis",
+                        latencyJson(stats.endToEndMillis()));
+                result.set("finish_with_worker", finish.json());
+                long baselineP95 = percentile(finishBaseline.sortedLatencies(), 0.95);
+                long workerP95 = percentile(finish.sortedLatencies(), 0.95);
+                result.put("finish_p95_slowdown_ratio", baselineP95 == 0
+                        ? 0.0 : (double) workerP95 / baselineP95);
+                result.put("connection_timeouts", finish.connectionTimeouts());
+                result.put("deadlocks", deadlocks);
+                result.set("pool", sampler.snapshot().json(false));
+                return result;
+            }
+        }
+    }
+
+    @Test
     void controlledProviderLatencyDegradationBeforeOrAfter() throws Exception {
         TimingProfile timing = TimingProfile.fromEnvironment();
         ArrayNode repetitions = JSON.createArrayNode();
@@ -1261,8 +1423,9 @@ class Pd187ResilienceLoadTest {
                     new AiJobAttemptService(fixture.jdbc()),
                     new AiJobRetryPolicy(properties.getBackoff()),
                     fake,
-                    Duration.ofSeconds(1), Duration.ofMillis(100),
-                    Duration.ofSeconds(2),
+                    properties.getProviderAttemptDeadline(),
+                    properties.getProviderQueueStartWait(),
+                    properties.getLeaseDuration(),
                     AiJobWorker.ClaimScope.COACHING,
                     Clock.systemUTC(), provider
             );
@@ -1372,6 +1535,10 @@ class Pd187ResilienceLoadTest {
         private final AtomicInteger sameJobOverlap = new AtomicInteger();
         private final Map<String, AtomicInteger> completedBySha = new ConcurrentHashMap<>();
         private final Map<String, AtomicInteger> activeBySha = new ConcurrentHashMap<>();
+        private final List<Long> providerLatencyMillis =
+                Collections.synchronizedList(new ArrayList<>());
+        private final List<Long> capacityWaitMillis =
+                Collections.synchronizedList(new ArrayList<>());
 
         private DeterministicFakePort(Map<String, Scenario> scenarios, int capacity) {
             this.scenarios = scenarios;
@@ -1392,6 +1559,7 @@ class Pd187ResilienceLoadTest {
             try {
                 capacity.acquire();
                 acquired = true;
+                capacityWaitMillis.add(elapsedMillis(started));
                 int current = active.incrementAndGet();
                 maxActive.accumulateAndGet(current, Math::max);
                 int sameJob = activeBySha.computeIfAbsent(
@@ -1402,6 +1570,7 @@ class Pd187ResilienceLoadTest {
                 complete(request.canonicalSha256());
                 release(request.canonicalSha256());
                 acquired = false;
+                providerLatencyMillis.add(elapsedMillis(started));
                 return coachingResult(elapsedMillis(started));
             } catch (InterruptedException interrupted) {
                 long elapsed = elapsedMillis(started);
@@ -1449,6 +1618,18 @@ class Pd187ResilienceLoadTest {
             return value == null ? 0 : value.get();
         }
 
+        List<Long> providerLatencyMillis() {
+            synchronized (providerLatencyMillis) {
+                return providerLatencyMillis.stream().sorted().toList();
+            }
+        }
+
+        List<Long> capacityWaitMillis() {
+            synchronized (capacityWaitMillis) {
+                return capacityWaitMillis.stream().sorted().toList();
+            }
+        }
+
         void awaitRemoteCompletions(Duration timeout) {
             long deadline = System.nanoTime() + timeout.toNanos();
             while (System.nanoTime() < deadline && active.get() > 0) {
@@ -1463,6 +1644,8 @@ class Pd187ResilienceLoadTest {
             result.put("canceled_before_capacity", canceledBeforeCapacity.get());
             result.put("max_active", maxActive.get());
             result.put("same_job_overlapping_attempts", sameJobOverlap.get());
+            result.set("provider_latency_millis", latencyJson(providerLatencyMillis()));
+            result.set("capacity_wait_millis", latencyJson(capacityWaitMillis()));
             return result;
         }
 
@@ -1495,6 +1678,43 @@ class Pd187ResilienceLoadTest {
                             )
                     )
             );
+        }
+    }
+
+    private static final class InstrumentedProviderExecutor extends ThreadPoolExecutor {
+        private final Map<Runnable, Long> submittedAt = new ConcurrentHashMap<>();
+        private final List<Long> queueStartWaitMillis =
+                Collections.synchronizedList(new ArrayList<>());
+
+        private InstrumentedProviderExecutor(int concurrency) {
+            super(concurrency, concurrency, 0L, TimeUnit.MILLISECONDS,
+                    new ArrayBlockingQueue<>(concurrency), new AbortPolicy());
+            prestartAllCoreThreads();
+        }
+
+        @Override
+        public void execute(Runnable command) {
+            submittedAt.put(command, System.nanoTime());
+            try {
+                super.execute(command);
+            } catch (RuntimeException failure) {
+                submittedAt.remove(command);
+                throw failure;
+            }
+        }
+
+        @Override
+        protected void beforeExecute(Thread thread, Runnable command) {
+            Long submitted = submittedAt.remove(command);
+            if (submitted != null) {
+                queueStartWaitMillis.add(elapsedMillis(submitted));
+            }
+        }
+
+        List<Long> queueStartWaitMillis() {
+            synchronized (queueStartWaitMillis) {
+                return queueStartWaitMillis.stream().sorted().toList();
+            }
         }
     }
 
@@ -1571,6 +1791,13 @@ class Pd187ResilienceLoadTest {
 
         JdbcClient jdbc() {
             return jdbc;
+        }
+
+        long deadlocks() {
+            return jdbc.sql("""
+                    SELECT deadlocks FROM pg_stat_database
+                    WHERE datname=current_database()
+                    """).query(Long.class).single();
         }
 
         CoachingReadinessReconciler readinessReconciler() {
