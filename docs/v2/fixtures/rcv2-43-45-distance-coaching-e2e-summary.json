@@ -1,0 +1,92 @@
+{
+  "artifact_id": "RCV2-43-45-JOURNEY-001",
+  "schema_version": 1,
+  "status": "PASS",
+  "accepted_base": "9a97ae9d34cd9923f8baacb4330de184619db7a0",
+  "verified_implementation_commit": "1c8b82b92c220929360276928afa8bbfd7d95bd3",
+  "run_id": "20260906T122443Z-27e2d5c9",
+  "actual_openai_calls": 0,
+  "boundaries": {
+    "android": "mocked terminal callback",
+    "backend": "real Spring Boot test-runtime application",
+    "database": "disposable PostgreSQL/PostGIS",
+    "frontend": "real production Vite build",
+    "provider": "deterministic fake ProviderTransport"
+  },
+  "browser": {
+    "engine": "chromium",
+    "project": "chromium-mobile",
+    "tests": 1,
+    "passed": 1,
+    "retries": 0
+  },
+  "database_summary": {
+    "sessions": 9,
+    "jobs_by_state": {
+      "SUCCEEDED": 8,
+      "FAILED_FINAL": 1
+    },
+    "reflection_terminals": {
+      "SUBMITTED": 4,
+      "SKIPPED_BY_USER": 4,
+      "TIMED_OUT": 1
+    },
+    "evaluations": {
+      "MET": 2,
+      "NOT_MET": 3,
+      "UNVERIFIABLE": 1
+    },
+    "decisions": {
+      "ACCEPT": 3,
+      "MAINTAIN": 2,
+      "REJECT": 1
+    },
+    "report_only_maintains": 1,
+    "provider_calls": {
+      "retry-once": 2,
+      "restart-stall": 2
+    }
+  },
+  "restart": {
+    "before_restart": {
+      "state": "PROCESSING",
+      "attempt_count": 1,
+      "provider_started": true
+    },
+    "killed_process_confirmed": true
+  },
+  "verification": {
+    "backend": {
+      "discovered": 341,
+      "passed": 231,
+      "skipped": 110,
+      "failed": 0
+    },
+    "database_contract": {
+      "passed": 103,
+      "failed": 0
+    },
+    "frontend_unit": {
+      "files": 10,
+      "passed": 23,
+      "failed": 0
+    },
+    "frontend_build": "PASS",
+    "changed_scope_lint": "PASS",
+    "repository_lint_baseline": {
+      "status": "FAIL",
+      "errors": 598,
+      "warnings": 44,
+      "changed_files_in_failure_set": 0
+    }
+  },
+  "cleanup": {
+    "status": "PASS",
+    "containers_removed": true,
+    "network_removed": true
+  },
+  "artifact_sha256": {
+    "journey_final_png": "c7f88611a8c0a732477655e0ee5b98916dac13a0382ee05a10923b132803691c",
+    "run_manifest_json": "b743ec3ef5fd35361adec83a952ed7d90afd219054257ee6fbf62f441cb24c17"
+  }
+}
