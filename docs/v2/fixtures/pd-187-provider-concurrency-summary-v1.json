@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "dataset": "PD187-PROVIDER-CONCURRENCY-SUMMARY-V1",
+  "classification": "SMALL_SAMPLE_PLANNING_DIAGNOSTIC",
+  "production_setting_changed": false,
+  "production_provider_concurrency": 1,
+  "bounded_admission": {
+    "implementation_commit": "aabcaba",
+    "executor_threads_equal_configured_concurrency": true,
+    "executor_queue_capacity_equal_configured_concurrency": true,
+    "queue_start_wait_seconds": 5,
+    "provider_attempt_deadline_seconds": 100,
+    "lease_seconds": 120,
+    "provider_audit_after_task_start_before_call": true
+  },
+  "deterministic_fake_provider": {
+    "artifact_commit": "b3014ba92d50907fc8795547d592d386f5c2ef63",
+    "artifact_sha256": "9bd7c1c02a28c3a8a18aa35cca47424de3d4ef6380dbb840eec486f38a1dacc7",
+    "external_api_calls": 0,
+    "jobs_per_scenario": 60,
+    "all_scenarios": {
+      "scenarios": 6,
+      "jobs_succeeded": 360,
+      "failed_final": 0,
+      "retryable_attempts": 0,
+      "duplicate_provider_calls": 0,
+      "connection_timeouts": 0,
+      "deadlocks": 0,
+      "provider_queue_start_wait_p95_ms": 0
+    },
+    "provider_capacity_one": [
+      {
+        "provider_concurrency": 1,
+        "throughput_jobs_per_second": 6.2009094667,
+        "provider_latency_p95_ms": 110,
+        "provider_capacity_wait_p95_ms": 0,
+        "database_job_queue_age_p95_ms": 9318
+      },
+      {
+        "provider_concurrency": 2,
+        "throughput_jobs_per_second": 6.8516615279,
+        "provider_latency_p95_ms": 211,
+        "provider_capacity_wait_p95_ms": 104,
+        "database_job_queue_age_p95_ms": 8287
+      },
+      {
+        "provider_concurrency": 4,
+        "throughput_jobs_per_second": 6.1469111771,
+        "provider_latency_p95_ms": 426,
+        "provider_capacity_wait_p95_ms": 320,
+        "database_job_queue_age_p95_ms": 9098
+      }
+    ],
+    "parallel_capacity_equal_to_concurrency": [
+      {
+        "provider_concurrency": 1,
+        "throughput_jobs_per_second": 6.0234916173,
+        "provider_latency_p95_ms": 110,
+        "database_job_queue_age_p95_ms": 9600
+      },
+      {
+        "provider_concurrency": 2,
+        "throughput_jobs_per_second": 9.2578305817,
+        "provider_latency_p95_ms": 110,
+        "database_job_queue_age_p95_ms": 6351
+      },
+      {
+        "provider_concurrency": 4,
+        "throughput_jobs_per_second": 12.5078173859,
+        "provider_latency_p95_ms": 109,
+        "database_job_queue_age_p95_ms": 4730
+      }
+    ]
+  },
+  "isolated_postgresql_rerun": {
+    "artifact_commit": "03000b42f1a786e2d90350802cae1ca0df3e8863",
+    "artifact_sha256": "3bdcc6b9b2337b624dfe074d7881c85149b5cca74631d2f4b587f3dd66cb5f30",
+    "provider_concurrency": 1,
+    "worker_jobs_started": 540,
+    "worker_jobs_succeeded": 540,
+    "failed_final": 0,
+    "retryable_attempts": 0,
+    "finish_errors": 0,
+    "connection_timeouts": 0,
+    "deadlocks": 0,
+    "throughput_jobs_per_second": 9.4648835293
+  },
+  "actual_openai_probe": {
+    "artifact_commit": "db88632c222f309a78ff44ab33d05fa35989e10d",
+    "artifact_sha256": "5934bbc4334c5581f617cc608fab673827c60f57a957b2285c04ebe97bd9b43d",
+    "requested_model": "gpt-5.4-mini-2026-03-17",
+    "planned_provider_calls": 12,
+    "actual_provider_calls": 4,
+    "retry_amplification": 0,
+    "stopped_after_concurrency": 1,
+    "later_concurrency_stages_executed": false,
+    "stop_reason": "VALIDATION_DOMAIN",
+    "stage": {
+      "provider_concurrency": 1,
+      "requests": 4,
+      "successes": 3,
+      "failures": 1,
+      "schema_valid": 3,
+      "domain_valid": 3,
+      "elapsed_ms": 10364,
+      "successful_throughput_requests_per_second": 0.2894635276,
+      "latency_p50_ms": 2160,
+      "latency_p95_ms": 3756,
+      "http_429": 0,
+      "http_5xx": 0,
+      "timeouts": 0,
+      "successful_response_input_tokens": 1428,
+      "successful_response_output_tokens": 598,
+      "successful_response_total_tokens": 2026,
+      "failed_call_usage_known": false
+    },
+    "raw_prompt_retained": false,
+    "raw_response_retained": false,
+    "credential_retained": false,
+    "credential_or_authorization_pattern_found_in_artifacts": false,
+    "decision": "INCONCLUSIVE_KEEP_PRODUCTION_CONCURRENCY_1"
+  }
+}
