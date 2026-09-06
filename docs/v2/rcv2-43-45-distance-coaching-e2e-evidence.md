@@ -5,7 +5,7 @@ Status: deterministic local contract verified
 ## Lineage and boundaries
 
 - Accepted implementation base: `9a97ae9d34cd9923f8baacb4330de184619db7a0`
-- Verified implementation HEAD: `1c8b82b92c220929360276928afa8bbfd7d95bd3`
+- Verified implementation HEAD: `d4ffc1f57a2f7e583ca3405ff24e3d541777f45e`
 - Browser: pinned `@playwright/test` 1.62.1, Chromium-only Pixel 7 project,
   one worker, zero retries, trace disabled.
 - Frontend: the real production Vite build.
@@ -51,6 +51,9 @@ Implementation commits:
 - `9dcc953` — remove the accept-only precondition from maintain/reject;
 - `764ec68`, `8eb634d`, `2e372cb`, `1c8b82b` — align timeout, strict output,
   selectors, and test-runner boundaries with their contracts.
+- `a51b171` — separate optional manual-retry evidence from automatic recovery;
+- `d4ffc1f` — match the Kakao polyline's deferred `setMap` contract in the
+  test-only visual adapter.
 
 The production worker continues to release due retryable jobs automatically.
 That recovery can legitimately win the race against the optional manual retry
@@ -95,6 +98,12 @@ was confirmed.
 - `python3 tools/v2_coaching_journey_contract.py`: PASS; one Playwright test,
   nine sessions, zero retries, actual OpenAI calls zero. Final local run id:
   `20260906T122443Z-27e2d5c9`.
+- `python3 tools/v2_coaching_journey_contract.py --screenshot-evidence`: PASS
+  at clean commit `d4ffc1f`; 53/53 captures, zero Playwright retries, actual
+  OpenAI calls zero. Final visual run id: `20260906T142418Z-21fc9169`. The
+  screenshot-only branches add two synthetic sessions for measured-zero and
+  phone-finish error presentation, so this run contains 11 sessions while the
+  core journey remains nine.
 - Final screenshot SHA-256:
   `c7f88611a8c0a732477655e0ee5b98916dac13a0382ee05a10923b132803691c`.
 - Cleanup receipt: PASS; disposable containers and network removed.

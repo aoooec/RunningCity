@@ -18,15 +18,15 @@ The generated catalog is intentionally ignored by Git. The verified local artifa
 is:
 
 ```text
-output/playwright/RCV2-43-45-SCREENSHOT-001/20260906T125935Z-43810121/
+output/playwright/RCV2-43-45-SCREENSHOT-001/20260906T142418Z-21fc9169/
 ├── index.html
 ├── manifest.json
 └── 53 PNG captures
 ```
 
 The manifest records the implementation commit
-`21c7207b450fb06fffb1eebde3502249d170faa8`. Its SHA-256 recorded by the evidence
-run is `e72bbe0e464a45c849963ab6174a74e1a90cc0dc24e370635f9c0e015fb406c8`.
+`d4ffc1f57a2f7e583ca3405ff24e3d541777f45e`. Its SHA-256 recorded by the evidence
+run is `06fc9068a084d9d1a765e449e2a7438a5e1c75e487afc2192a438445ab86168a`.
 
 ## Result
 
@@ -34,6 +34,7 @@ run is `e72bbe0e464a45c849963ab6174a74e1a90cc0dc24e370635f9c0e015fb406c8`.
 | --- | --- |
 | Captures generated | 53 / 53 |
 | Classification | 33 `LEGACY_UNCHANGED`, 10 `V2_ADDED`, 10 `V2_CHANGED` |
+| Review grouping | 48 `PRODUCT_STATE`, 5 `QA_ERROR_STATE` |
 | Manifest order | Sorted by capture filename |
 | Human visual QA | All 53 reviewed; corrected captures re-reviewed |
 | Sensitive material | No prompt, provider envelope, response body, credential, token, or personal data |
@@ -45,6 +46,12 @@ isolation, manifest ordering, and the test-only Kakao adapter's deferred
 `Polyline.setMap(map)` contract before this result was accepted. The Entry result
 fixture contains three GPS points, so its catalog map now renders a route rather
 than a misleading empty grid.
+
+The eight README journey images under `docs/assets/user-journey/` were refreshed
+from this accepted run and downscaled to a 1,200-pixel maximum dimension. They
+cover authentication, active running, reflection, coaching proposal, mission
+acceptance, measured completion, GPS-missing unverifiable handling, and the
+monthly measured-zero versus unmeasured distinction.
 
 ## Distance-coaching proof states
 
