@@ -382,6 +382,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
   sessions.push(retryable);
   await page.getByRole("button", { name: "건너뛰기" }).click();
   await expect.poll(() => coachingStatus(request, retryable)).toBe("FAILED_RETRYABLE");
+  await expect.poll(() => providerCalls(request, "retry-once")).toBe(1);
   await expect(page.getByRole("button", { name: "같은 기록으로 다시 시도" }))
     .toBeVisible();
   await captureEvidence(
@@ -393,8 +394,12 @@ test("distance-only coaching journey survives failure and preserves missing meas
     page.getByRole("button", { name: "같은 기록으로 다시 시도" }),
   );
   await page.getByRole("button", { name: "같은 기록으로 다시 시도" }).click();
+  await expect.poll(() => coachingStatus(request, retryable)).toBe("PENDING");
+  await expect.poll(() => providerCalls(request, "retry-once")).toBe(1);
+  await wakeWorker(request);
   await expect.poll(() => coachingStatus(request, retryable), { timeout: 12_000 })
     .toBe("SUCCEEDED");
+  await expect.poll(() => providerCalls(request, "retry-once")).toBe(2);
   await expect(page.getByRole("button", { name: "현재 목표 유지" })).toBeVisible();
   await page.getByRole("button", { name: "현재 목표 유지" }).scrollIntoViewIfNeeded();
   await captureEvidence(
@@ -462,7 +467,10 @@ test("distance-only coaching journey survives failure and preserves missing meas
   writeFileSync(restartRequest, `${restarted}\n`, { encoding: "utf8" });
   await expect.poll(() => existsSync(restartAck), { timeout: 25_000 }).toBe(true);
   await expect.poll(() => backendHealthy(request), { timeout: 25_000 }).toBe(true);
-  await expect.poll(() => coachingStatus(request, restarted), { timeout: 25_000 })
+  await expect.poll(async () => {
+    await wakeWorker(request);
+    return coachingStatus(request, restarted);
+  }, { timeout: 25_000, intervals: [1_000] })
     .toBe("SUCCEEDED");
   await page.reload();
   await chooseProposal(page, "새 목표 수락");
@@ -745,6 +753,11 @@ async function providerCalls(request: APIRequestContext, key: string): Promise<n
   if (!response.ok()) return 0;
   const body: unknown = await response.json();
   return isRecord(body) && typeof body.callCount === "number" ? body.callCount : 0;
+}
+
+async function wakeWorker(request: APIRequestContext): Promise<void> {
+  const response = await request.post(`${backend}/__contract/worker/wake`);
+  expect(response.ok()).toBe(true);
 }
 
 async function backendHealthy(request: APIRequestContext): Promise<boolean> {

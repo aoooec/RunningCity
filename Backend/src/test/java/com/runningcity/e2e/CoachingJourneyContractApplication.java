@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.runningcity.RunningCityApplication;
+import com.runningcity.report.coaching.config.CoachingJobDispatcher;
 import com.runningcity.report.provider.ProviderFailure;
 import com.runningcity.report.provider.ProviderFailureCode;
 import com.runningcity.report.provider.RetryAfterObservation;
@@ -191,9 +192,17 @@ public final class CoachingJourneyContractApplication {
     @RequestMapping("/__contract")
     static final class ContractControlController {
         private final JdbcClient jdbc;
+        private final CoachingJobDispatcher dispatcher;
 
-        ContractControlController(JdbcClient jdbc) {
+        ContractControlController(JdbcClient jdbc, CoachingJobDispatcher dispatcher) {
             this.jdbc = jdbc;
+            this.dispatcher = dispatcher;
+        }
+
+        @PostMapping("/worker/wake")
+        Map<String, Object> wakeWorker() {
+            dispatcher.wake();
+            return Map.of("accepted", true);
         }
 
         @PostMapping("/sessions/{sessionId}/expire-reflection")

@@ -52,6 +52,17 @@ Implementation commits:
 - `764ec68`, `8eb634d`, `2e372cb`, `1c8b82b` — align timeout, strict output,
   selectors, and test-runner boundaries with their contracts.
 
+The production worker continues to release due retryable jobs automatically.
+That recovery can legitimately win the race against the optional manual retry
+button. For deterministic evidence of the manual path, the test-only profile
+places its fallback poll outside the browser run. The journey observes exactly
+one failed provider call, clicks the authenticated owner POST, verifies the
+same durable job moved to `PENDING` without another call, and then explicitly
+wakes the real dispatcher. The second and final fake-provider call reaches
+`SUCCEEDED`. This scheduling separation changes neither production retry
+semantics nor the immutable job/input contract; it prevents the catalog from
+depending on a transient timing window.
+
 ## Verified journey
 
 One clean-HEAD mobile browser test created nine distinct phone sessions and
@@ -104,4 +115,3 @@ No provider prompt, response, envelope, credential, token, personal data, or
 raw log is committed. No physical-device run, production deployment, production
 credential check, profile sync, mission cancellation, or late-reflection
 carryover is claimed.
-
