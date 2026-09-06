@@ -16,6 +16,10 @@ import com.runningcity.report.provider.gateway.ProviderTransport;
 import com.runningcity.report.provider.gateway.ProviderTransportResult;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.slf4j.LoggerFactory;
+
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -52,6 +56,7 @@ class SyntheticOpenAiConcurrencyTest {
 
     @Test
     void comparesOneTwoAndFourWithTwelveCallHardCap() throws Exception {
+        disableSensitiveHttpLogging();
         CoachingWorkerProperties timeouts = new CoachingWorkerProperties();
         timeouts.validateWorker();
         String model = requireModel();
@@ -110,6 +115,19 @@ class SyntheticOpenAiConcurrencyTest {
 
         assertTrue(allPassed, "actual OpenAI stage failed; later stages were not run");
         assertEquals(MAX_PROVIDER_CALLS, transport.calls());
+    }
+
+    private static void disableSensitiveHttpLogging() {
+        for (String name : List.of(
+                "org.springframework.web.client",
+                "org.springframework.http",
+                "org.springframework.ai"
+        )) {
+            org.slf4j.Logger logger = LoggerFactory.getLogger(name);
+            if (logger instanceof Logger logback) {
+                logback.setLevel(Level.OFF);
+            }
+        }
     }
 
     private StageResult runStage(
