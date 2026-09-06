@@ -2,6 +2,8 @@ package com.runningcity.global.config;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.env.YamlPropertySourceLoader;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.PropertySource;
 import org.springframework.core.env.PropertySourcesPropertyResolver;
@@ -87,6 +89,31 @@ class ProductionSafeLoggingConfigurationTest {
         assertEquals("${DB_PASSWORD}", raw(
                 base(), "spring.datasource.password"
         ));
+    }
+
+    @Test
+    void springConfigDataActivatesLocalOverridesOnlyForTheLocalProfile() {
+        ApplicationContextRunner runner = new ApplicationContextRunner()
+                .withInitializer(new ConfigDataApplicationContextInitializer());
+
+        runner.run(context -> {
+            assertEquals("false", context.getEnvironment().getProperty(
+                    "spring.jpa.show-sql"
+            ));
+            assertEquals("INFO", context.getEnvironment().getProperty(
+                    "logging.level.com.runningcity"
+            ));
+        });
+
+        runner.withPropertyValues("spring.profiles.active=local")
+                .run(context -> {
+                    assertEquals("true", context.getEnvironment().getProperty(
+                            "spring.jpa.show-sql"
+                    ));
+                    assertEquals("DEBUG", context.getEnvironment().getProperty(
+                            "logging.level.com.runningcity"
+                    ));
+                });
     }
 
     private List<PropertySource<?>> base() throws IOException {
