@@ -3,36 +3,39 @@
 import { useEffect, useRef } from "react";
 import { loadKakaoMapsSDK } from "@/shared/lib/kakao/loadKakaoMapsSDK";
 
-type Props = {
-  geojson?: string | undefined;
+interface Props {
+  geojson: string;
   height?: number | undefined;
-};
-type LineString = { type: "LineString"; coordinates: number[][] };
+}
+interface LineString { type: "LineString"; coordinates: number[][] }
+interface KakaoLatLng { readonly __kakaoLatLng?: true }
+interface KakaoMap { setBounds(bounds: KakaoBounds): void }
+interface KakaoBounds { extend(point: KakaoLatLng): void }
+interface KakaoPolyline { setMap(map: KakaoMap | null): void }
+interface KakaoMaps {
+  LatLng: new (latitude: number, longitude: number) => KakaoLatLng;
+  Map: new (container: HTMLElement, options: { center: KakaoLatLng; level: number }) => KakaoMap;
+  Polyline: new (options: {
+    map: KakaoMap;
+    path: KakaoLatLng[];
+    strokeWeight: number;
+  }) => KakaoPolyline;
+  LatLngBounds: new () => KakaoBounds;
+}
+interface KakaoWindow extends Window { kakao: { maps: KakaoMaps } }
 
 export default function ReportRouteMap({ geojson, height = 260 }: Props) {
   const ref = useRef<HTMLDivElement>(null);
-
-  // 지도 데이터가 없으면 간단한 대체 UI
-  if (!geojson) {
-    return (
-      <div
-        style={{ width: "100%", height }}
-        className="border rounded flex items-center justify-center text-sm text-gray-500"
-      >
-        지도 데이터 없음
-      </div>
-    );
-  }
 
   useEffect(() => {
     let canceled = false;
     let cleanup: (() => void) | undefined;
 
-    (async () => {
+    void (async () => {
       await loadKakaoMapsSDK();
       if (canceled || !ref.current) return;
 
-      const kakao = (window as any).kakao;
+      const kakao = (window as KakaoWindow).kakao;
       let parsed: LineString;
       try {
         parsed = JSON.parse(geojson) as LineString;
@@ -49,11 +52,11 @@ export default function ReportRouteMap({ geojson, height = 260 }: Props) {
       const poly = new kakao.maps.Polyline({ map, path, strokeWeight: 5 });
 
       const bounds = new kakao.maps.LatLngBounds();
-      path.forEach((p: any) => bounds.extend(p));
+      path.forEach((point) => bounds.extend(point));
       map.setBounds(bounds);
 
       cleanup = () => poly.setMap(null);
-    })();
+    })().catch(() => undefined);
 
     return () => {
       canceled = true;
@@ -61,5 +64,12 @@ export default function ReportRouteMap({ geojson, height = 260 }: Props) {
     };
   }, [geojson]);
 
-  return <div ref={ref} style={{ width: "100%", height }} />;
+  return (
+    <div
+      ref={ref}
+      data-testid="report-route-map"
+      aria-label="러닝 경로 지도"
+      style={{ width: "100%", height }}
+    />
+  );
 }
