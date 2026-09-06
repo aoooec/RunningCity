@@ -155,12 +155,17 @@ interface FinishPayload {
 
 test.beforeEach(async ({ page }) => {
   await page.route("http://k13a405.p.ssafy.io/store-assets/**", async (route) => {
-    const isCapsule = route.request().url().endsWith("/gacha_capsule.png");
+    const assetUrl = route.request().url();
+    const isCapsule = assetUrl.endsWith("/gacha_capsule.png");
+    const isTutorialRunner = assetUrl.endsWith("/ham.png");
     const label = isCapsule ? "SYNTHETIC CAPSULE" : "SYNTHETIC RUNNER";
+    const body = isCapsule || isTutorialRunner
+      ? `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" rx="32" fill="#102536"/><path d="M90 270h460" stroke="#18d7ee" stroke-width="10"/><circle cx="320" cy="165" r="76" fill="#1d5369" stroke="#18d7ee" stroke-width="10"/><text x="320" y="300" text-anchor="middle" fill="#dffcff" font-family="sans-serif" font-size="28">${label}</text></svg>`
+      : '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640" viewBox="0 0 640 640"><rect width="640" height="640" fill="#102536"/><path d="M0 470 110 350l85 85 105-160 120 145 80-95 140 145v170H0Z" fill="#16445b"/><path d="M0 515 120 420l90 72 100-112 125 92 85-62 120 105v125H0Z" fill="#1c6075"/></svg>';
     await route.fulfill({
       status: 200,
       contentType: "image/svg+xml",
-      body: `<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360" viewBox="0 0 640 360"><rect width="640" height="360" rx="32" fill="#102536"/><path d="M90 270h460" stroke="#18d7ee" stroke-width="10"/><circle cx="320" cy="165" r="76" fill="#1d5369" stroke="#18d7ee" stroke-width="10"/><text x="320" y="300" text-anchor="middle" fill="#dffcff" font-family="sans-serif" font-size="28">${label}</text></svg>`,
+      body,
     });
   });
   await page.addInitScript(({ owner, token }) => {
@@ -226,6 +231,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
   const rejected = await finishRun(page, 5_000, 0);
   sessions.push(rejected);
   await expect(page.getByRole("button", { name: "회고 저장" })).toBeVisible();
+  await page.getByRole("button", { name: "회고 저장" }).scrollIntoViewIfNeeded();
   await captureEvidence(
     page,
     "01-reflection-entry.png",
@@ -408,10 +414,13 @@ test("distance-only coaching journey survives failure and preserves missing meas
   }
 
   await page.goto("/#/report");
-  await expect(page.getByText("측정 안 됨").first()).toBeVisible();
+  const missingMeasurementRecord = page.locator("li").filter({
+    hasText: /거리\s*측정 안 됨\s*평균 페이스\s*측정 안 됨/,
+  });
+  await expect(missingMeasurementRecord).toHaveCount(1);
   await expect(page.getByText("0:01:00").first()).toBeVisible();
   await expect(page.getByText("코칭 목표 달성").first()).toBeVisible();
-  await page.getByText("측정 안 됨").first().scrollIntoViewIfNeeded();
+  await missingMeasurementRecord.scrollIntoViewIfNeeded();
   await captureEvidence(
     page,
     "09-monthly-missing-measurement.png",
