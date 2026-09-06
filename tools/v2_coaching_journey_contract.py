@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import argparse
 import base64
 import hashlib
 import hmac
+import html
 import json
 import os
 from pathlib import Path
 import secrets
+import shutil
 import signal
 import socket
 import subprocess
@@ -19,6 +22,7 @@ import uuid
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW_ROOT = ROOT / ".evidence/raw/RCV2-43-45-JOURNEY-001"
+SCREENSHOT_ROOT = ROOT / "output/playwright/RCV2-43-45-SCREENSHOT-001"
 POSTGIS = "postgis/postgis@sha256:7d7925e334fceb6079c0a5d150e925f192cde2cf1dd78767ca843e2996d39829"
 FLYWAY = "flyway/flyway@sha256:66c0278f4398dd46b84d4108919a015b6ca03657a3d44ff2b349ad0602ace956"
 REDIS = "redis@sha256:e7723ff73d963f5cc6d9c4643ea3d989527a402a319239054e9472a7fb9219a2"
@@ -238,10 +242,75 @@ def database_summary(container: str, password: str) -> dict[str, object]:
     return json.loads(psql(container, password, sql))
 
 
-def main() -> int:
+def validate_screenshot_evidence(directory: Path) -> dict[str, object]:
+    manifest_path = directory / "manifest.json"
+    if not manifest_path.is_file():
+        raise Stop("SCREENSHOT_MANIFEST_MISSING")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    captures = manifest.get("captures")
+    if not isinstance(captures, list) or not captures:
+        raise Stop("SCREENSHOT_CAPTURE_LIST_EMPTY")
+    required = {
+        "id", "file", "screen", "state", "route", "entry_condition",
+        "user_action", "expected_result", "classification", "proves",
+    }
+    seen: set[str] = set()
+    for capture in captures:
+        if not isinstance(capture, dict) or not required.issubset(capture):
+            raise Stop("SCREENSHOT_MANIFEST_SHAPE_INVALID")
+        filename = capture["file"]
+        if (not isinstance(filename, str) or Path(filename).name != filename
+                or not filename.endswith(".png") or filename in seen):
+            raise Stop("SCREENSHOT_FILENAME_INVALID")
+        seen.add(filename)
+        if not (directory / filename).is_file():
+            raise Stop("SCREENSHOT_FILE_MISSING")
+    return manifest
+
+
+def write_screenshot_index(directory: Path, manifest: dict[str, object]) -> None:
+    cards = []
+    for capture in manifest["captures"]:
+        assert isinstance(capture, dict)
+        cards.append(f"""
+        <article>
+          <img src="{html.escape(str(capture['file']))}" alt="{html.escape(str(capture['screen']))}">
+          <div class="copy">
+            <h2>{html.escape(str(capture['id']))} · {html.escape(str(capture['screen']))}</h2>
+            <p><b>{html.escape(str(capture['classification']))}</b> · {html.escape(str(capture['state']))}</p>
+            <p><code>{html.escape(str(capture['route']))}</code></p>
+            <p>{html.escape(str(capture['proves']))}</p>
+            <details><summary>진입·행동·기대 결과</summary>
+              <p>{html.escape(str(capture['entry_condition']))}</p>
+              <p>{html.escape(str(capture['user_action']))}</p>
+              <p>{html.escape(str(capture['expected_result']))}</p>
+            </details>
+          </div>
+        </article>""")
+    document = f"""<!doctype html>
+<html lang="ko"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RunningCity UI evidence catalog</title>
+<style>
+body{{margin:0;background:#111827;color:#e5faff;font:15px/1.5 system-ui,sans-serif}}
+header{{position:sticky;top:0;z-index:1;padding:20px;background:#111827ee;border-bottom:1px solid #22d3ee}}
+main{{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:20px;padding:20px}}
+article{{overflow:hidden;border:1px solid #397081;border-radius:16px;background:#1d2a3b}}
+img{{display:block;width:100%;height:620px;object-fit:contain;object-position:top;background:#182230}}
+.copy{{padding:16px}}h1,h2{{margin:0 0 8px}}p{{margin:6px 0}}code{{color:#67e8f9}}
+</style></head><body><header><h1>RunningCity UI evidence catalog</h1>
+<p>Pixel 7 · synthetic data only · {len(cards)} captures · actual OpenAI calls 0</p></header>
+<main>{''.join(cards)}</main></body></html>"""
+    (directory / "index.html").write_text(document, encoding="utf-8")
+
+
+def main(screenshot_evidence: bool = False) -> int:
     run_id = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + uuid.uuid4().hex[:8]
     raw = RAW_ROOT / run_id
     raw.mkdir(parents=True, exist_ok=False)
+    screenshot_dir = SCREENSHOT_ROOT / run_id if screenshot_evidence else None
+    if screenshot_dir is not None:
+        screenshot_dir.mkdir(parents=True, exist_ok=False)
     password = secrets.token_urlsafe(24)
     jwt_issuer = "https://coaching-journey.contract.invalid"
     jwt_secret_base64 = base64.b64encode(secrets.token_bytes(32)).decode()
@@ -362,8 +431,13 @@ def main() -> int:
             "RCV2_E2E_RESTART_REQUEST": str(restart_request),
             "RCV2_E2E_RESTART_ACK": str(restart_ack),
             "RCV2_E2E_ARTIFACT_DIR": str(raw / "playwright-artifacts"),
-            "RCV2_E2E_EVIDENCE_DIR": str(raw),
+            "RCV2_E2E_COMMIT": commit,
         })
+        if screenshot_dir is not None:
+            browser_env.update({
+                "RCV2_E2E_SCREENSHOT_EVIDENCE": "1",
+                "RCV2_E2E_SCREENSHOT_DIR": str(screenshot_dir),
+            })
         browser_log = (raw / "playwright.log").open("wb")
         browser_process = subprocess.Popen(
             ["npx", "playwright", "test", "e2e/coaching-journey.spec.ts"],
@@ -406,6 +480,11 @@ def main() -> int:
         if not restart_seen or restart_snapshot is None:
             raise Stop("RESTART_BOUNDARY_NOT_EXERCISED")
 
+        screenshot_manifest = None
+        if screenshot_dir is not None:
+            screenshot_manifest = validate_screenshot_evidence(screenshot_dir)
+            write_screenshot_index(screenshot_dir, screenshot_manifest)
+
         summary = database_summary(database, password)
         manifest = {
             "schema_version": 1,
@@ -431,6 +510,14 @@ def main() -> int:
             "database_summary": summary,
             "actual_openai_calls": 0,
         }
+        if screenshot_dir is not None and screenshot_manifest is not None:
+            manifest["screenshot_evidence"] = {
+                "directory": str(screenshot_dir.relative_to(ROOT)),
+                "captures": len(screenshot_manifest["captures"]),
+                "manifest_sha256": hashlib.sha256(
+                    (screenshot_dir / "manifest.json").read_bytes()
+                ).hexdigest(),
+            }
         (raw / "run-manifest.json").write_text(
             json.dumps(manifest, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
             encoding="utf-8",
@@ -464,6 +551,15 @@ def main() -> int:
                     path.write_text(redacted, encoding="utf-8")
                     if any(secret.encode() in path.read_bytes() for secret in REDACTIONS):
                         status, reason = "STOP", "RAW_SECRET_SCAN_FAILED"
+        if screenshot_dir is not None and screenshot_dir.exists():
+            manifest_path = screenshot_dir / "manifest.json"
+            if (status != "PASS" or not manifest_path.is_file()
+                    or any(secret.encode() in manifest_path.read_bytes()
+                           for secret in REDACTIONS)):
+                status, reason = "STOP", (
+                    reason if status != "PASS" else "SCREENSHOT_SECRET_SCAN_FAILED"
+                )
+                shutil.rmtree(screenshot_dir)
         cleanup = {
             "status": status,
             "reason": reason,
@@ -500,9 +596,16 @@ def main() -> int:
         "status": status,
         "reason": reason,
         "raw": str(raw.relative_to(ROOT)),
+        "screenshots": (
+            str(screenshot_dir.relative_to(ROOT))
+            if status == "PASS" and screenshot_dir is not None else None
+        ),
     }, sort_keys=True))
     return 0 if status == "PASS" else 1
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--screenshot-evidence", action="store_true")
+    args = parser.parse_args()
+    raise SystemExit(main(args.screenshot_evidence))

@@ -8,6 +8,7 @@
 /.evidence/raw/RCV2-DISTANCE-SNAPSHOT-RECOVERY-002/
 /.evidence/raw/RCV2-DISTANCE-SNAPSHOT-RECOVERY-003/
 /.evidence/raw/RCV2-43-45-JOURNEY-001/
+/output/playwright/
 
 # docker / deploy
 /deploy/secrets
