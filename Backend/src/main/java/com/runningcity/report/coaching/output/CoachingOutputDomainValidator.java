@@ -1,9 +1,9 @@
 package com.runningcity.report.coaching.output;
 
 import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
+import com.runningcity.report.coaching.evidence.CoachingEvidenceAvailability;
 import com.runningcity.report.coaching.input.RunCoachingInputV1;
 
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
 
@@ -94,25 +94,9 @@ public final class CoachingOutputDomainValidator {
             List<RunCoachingOutputV1.EvidenceRef> evidence,
             RunCoachingInputV1 input
     ) {
-        if (evidence == null || evidence.size() < 1 || evidence.size() > 3) {
+        if (!CoachingEvidenceAvailability.isValidSelection(
+                evidence, CoachingEvidenceAvailability.availableFor(input))) {
             throw failure(ErrorCode.VALIDATION_OUTPUT_EVIDENCE);
-        }
-        EnumSet<RunCoachingOutputV1.EvidenceRef> unique = EnumSet.noneOf(
-                RunCoachingOutputV1.EvidenceRef.class
-        );
-        for (RunCoachingOutputV1.EvidenceRef reference : evidence) {
-            if (reference == null || !unique.add(reference)) {
-                throw failure(ErrorCode.VALIDATION_OUTPUT_EVIDENCE);
-            }
-            if (reference == RunCoachingOutputV1.EvidenceRef.PRIOR_DISTANCE_ANCHOR
-                    && input.anchor().state() != RunCoachingInputV1.Anchor.State.SELECTED) {
-                throw failure(ErrorCode.VALIDATION_OUTPUT_EVIDENCE);
-            }
-            if (reference == RunCoachingOutputV1.EvidenceRef.PRIOR_MISSION_EVALUATION
-                    && input.priorEvaluation().state()
-                    != RunCoachingInputV1.PriorEvaluation.State.EVALUATED) {
-                throw failure(ErrorCode.VALIDATION_OUTPUT_EVIDENCE);
-            }
         }
         return List.copyOf(evidence);
     }

@@ -28,13 +28,18 @@ exact key allowlists.
 - `result_kind = REPORT_ONLY` requires `report` and forbids the `proposal` key
   entirely.
 
-`report` has `text` and one to three unique `evidence_refs`. A proposal has
+`report` has `text` and one or more unique `evidence_refs`. A proposal has
 the exact `DISTANCE` / `GTE` / `METRES` triple, one integer `target_metres`,
-one bounded `reason`, and one to three unique `evidence_refs`.
+one bounded `reason`, and one or more unique `evidence_refs`.
 
 The only evidence references are `CURRENT_DISTANCE_OUTCOME`,
-`TERMINAL_REFLECTION`, and `PRIOR_DISTANCE_ANCHOR`. The anchor reference is
-available only when the frozen input records `anchor.state = SELECTED`.
+`TERMINAL_REFLECTION`, `PRIOR_DISTANCE_ANCHOR`, and
+`PRIOR_MISSION_EVALUATION`. The anchor reference is available only when the
+frozen input records `anchor.state = SELECTED`; the prior-mission reference is
+available only when `prior_evaluation.state = EVALUATED`. Each evidence array
+is validated independently against that input-specific set. There is no fixed
+maximum below the number of available references, and content need not cite
+every available reference.
 
 The provider never emits a report-only reason. For a report-only input, the
 server retains the frozen envelope's stable `no_proposal_reason`; it does not
@@ -48,7 +53,7 @@ Validation is intentionally layered:
    rejects BOM, duplicate keys, trailing tokens, scalar coercion, fractional
    or scientific integers, and overflow, and never logs raw output;
 2. the checked-in schema checks exact response shape, required keys, JSON
-   types, enum values, and collection cardinality; and
+   types, enum values, and nonempty unique evidence arrays; and
 3. a typed domain validator compares the parsed result with the frozen input:
    branch applicability, allowed evidence, exact metric/operator/unit, 100m
    grid, and inclusive lower/upper membership.

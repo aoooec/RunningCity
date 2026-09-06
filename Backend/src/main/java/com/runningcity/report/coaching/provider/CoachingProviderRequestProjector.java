@@ -2,11 +2,11 @@ package com.runningcity.report.coaching.provider;
 
 import com.runningcity.report.coaching.input.RunCoachingInputV1;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
+import com.runningcity.report.coaching.evidence.CoachingEvidenceAvailability;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
@@ -14,18 +14,18 @@ import java.util.Objects;
 /** Projects only the PD-165 allowlist; do not add canonical/source identity fields here. */
 public final class CoachingProviderRequestProjector {
     private static final String LEGACY_INSTRUCTION = "Return exactly one Korean RUN_COACHING_RESULT v1 JSON object matching the selected provider schema. Use only supplied facts and allowlisted evidence_refs. For PROPOSAL, obey the server direction, inclusive bounds, and target grid; for REPORT_ONLY, do not propose a target. Do not infer medical or injury advice. Do not add facts.";
-    private static final String EVIDENCE_BOUNDED_INSTRUCTION = LEGACY_INSTRUCTION
-            + " For every evidence_refs array, including report.evidence_refs and proposal.evidence_refs when present: select only values actually present in available_evidence_refs; include at least 1 and at most 3 values; and do not repeat a value within that array. A value is forbidden when it is absent from available_evidence_refs even if the global schema enum allows it. Validate report.evidence_refs and proposal.evidence_refs independently against all of these rules.";
+    private static final String EVIDENCE_AVAILABLE_INSTRUCTION = LEGACY_INSTRUCTION
+            + " For every evidence_refs array, including report.evidence_refs and proposal.evidence_refs when present: include at least 1 value; do not repeat a value within that array; and select only values actually present in available_evidence_refs. Select only evidence that the specific report or proposal content actually depends on, and do not include a value merely because it is available. All available values may be used when that content genuinely depends on each one. A value is forbidden when it is absent from available_evidence_refs even if the global schema enum allows it. Validate report.evidence_refs and proposal.evidence_refs independently against all of these rules.";
 
     public CoachingProviderRequestV1 project(RunCoachingInputV1 input) {
         Objects.requireNonNull(input, "input");
         String json = projectionJson(input);
         boolean current = input.schemaVersion() == RunCoachingInputV1.SCHEMA_VERSION;
-        String instruction = current ? EVIDENCE_BOUNDED_INSTRUCTION : LEGACY_INSTRUCTION;
+        String instruction = current ? EVIDENCE_AVAILABLE_INSTRUCTION : LEGACY_INSTRUCTION;
         byte[] bytes = (instruction + "\n" + json).getBytes(StandardCharsets.UTF_8);
         return new CoachingProviderRequestV1(
                 current
-                        ? CoachingProviderRequestV1.PROMPT_VERSION_3
+                        ? CoachingProviderRequestV1.PROMPT_VERSION_4
                         : CoachingProviderRequestV1.PROMPT_VERSION,
                 Integer.toString(input.schemaVersion()),
                 bytes,
@@ -34,7 +34,8 @@ public final class CoachingProviderRequestProjector {
     }
 
     private String projectionJson(RunCoachingInputV1 input) {
-        List<RunCoachingOutputV1.EvidenceRef> evidence = availableEvidence(input);
+        List<RunCoachingOutputV1.EvidenceRef> evidence =
+                CoachingEvidenceAvailability.availableFor(input);
         StringBuilder json = new StringBuilder("{");
         append(json, "request_kind", CoachingProviderRequestV1.REQUEST_KIND).append(',');
         append(json, "schema_version", input.schemaVersion()).append(',');
@@ -77,20 +78,6 @@ public final class CoachingProviderRequestProjector {
             appendString(json, evidence.get(index).name());
         }
         return json.append("]}").toString();
-    }
-
-    private List<RunCoachingOutputV1.EvidenceRef> availableEvidence(RunCoachingInputV1 input) {
-        List<RunCoachingOutputV1.EvidenceRef> values = new ArrayList<>();
-        values.add(RunCoachingOutputV1.EvidenceRef.CURRENT_DISTANCE_OUTCOME);
-        values.add(RunCoachingOutputV1.EvidenceRef.TERMINAL_REFLECTION);
-        if (input.anchor().state() == RunCoachingInputV1.Anchor.State.SELECTED) {
-            values.add(RunCoachingOutputV1.EvidenceRef.PRIOR_DISTANCE_ANCHOR);
-        }
-        if (input.priorEvaluation().state()
-                == RunCoachingInputV1.PriorEvaluation.State.EVALUATED) {
-            values.add(RunCoachingOutputV1.EvidenceRef.PRIOR_MISSION_EVALUATION);
-        }
-        return List.copyOf(values);
     }
 
     private StringBuilder append(StringBuilder json, String key, Object value) {

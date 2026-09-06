@@ -32,13 +32,13 @@
     "evidenceRefs": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 3,
       "uniqueItems": true,
       "items": {
         "enum": [
           "CURRENT_DISTANCE_OUTCOME",
           "TERMINAL_REFLECTION",
-          "PRIOR_DISTANCE_ANCHOR"
+          "PRIOR_DISTANCE_ANCHOR",
+          "PRIOR_MISSION_EVALUATION"
         ]
       }
     },
