@@ -178,7 +178,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await page.goto("/#/report");
   await expect(page.getByText("측정 안 됨").first()).toBeVisible();
   await expect(page.getByText("0:01:00").first()).toBeVisible();
-  await expect(page.getByText("코칭 목표 달성")).toBeVisible();
+  await expect(page.getByText("코칭 목표 달성").first()).toBeVisible();
   await page.screenshot({ path: `${required("RCV2_E2E_EVIDENCE_DIR")}/journey-final.png`, fullPage: true });
 
   expect(sessions).toHaveLength(9);
