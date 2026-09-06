@@ -16,6 +16,7 @@ import com.runningcity.report.provider.gateway.ProviderTransportResult;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -40,6 +41,7 @@ public final class CoachingJourneyContractApplication {
     }
 
     @Configuration(proxyBeanMethods = false)
+    @Profile("coaching-e2e")
     static class ContractConfiguration {
         @Bean
         ProviderTransport deterministicCoachingProvider(

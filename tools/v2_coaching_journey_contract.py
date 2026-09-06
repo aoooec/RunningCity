@@ -180,12 +180,18 @@ def start_backend(
         stderr=subprocess.STDOUT,
     )
     wait(
-        lambda: request(f"http://127.0.0.1:{port}/api/v1/actuator/health"),
+        lambda: backend_health(process, port),
         lambda value: value[0] == 200,
         60,
         "BACKEND_STARTUP_TIMEOUT",
     )
     return process
+
+
+def backend_health(process: subprocess.Popen, port: int) -> tuple[int, object]:
+    if process.poll() is not None:
+        raise Stop(f"BACKEND_EXITED:{process.returncode}")
+    return request(f"http://127.0.0.1:{port}/api/v1/actuator/health")
 
 
 def stop_process(process: subprocess.Popen | None, sig: int = signal.SIGTERM) -> None:

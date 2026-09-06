@@ -9,6 +9,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
 
 import java.net.HttpURLConnection;
 import java.net.URI;
@@ -27,6 +28,7 @@ public final class AiRecoveryContractApplication {
     }
 
     @Configuration
+    @Profile("ai-recovery-contract")
     static class ContractAdapter {
         @Bean
         AiModelPort contractAiModelPort(
