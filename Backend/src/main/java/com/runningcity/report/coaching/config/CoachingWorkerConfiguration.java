@@ -23,9 +23,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -55,7 +55,8 @@ public class CoachingWorkerConfiguration {
         int concurrency = properties.getProviderConcurrency();
         ThreadPoolExecutor executor = new ThreadPoolExecutor(
                 concurrency, concurrency, 0L, TimeUnit.MILLISECONDS,
-                new SynchronousQueue<>(), new ThreadPoolExecutor.AbortPolicy()
+                new ArrayBlockingQueue<>(concurrency),
+                new ThreadPoolExecutor.AbortPolicy()
         );
         executor.prestartAllCoreThreads();
         return executor;
@@ -143,8 +144,8 @@ public class CoachingWorkerConfiguration {
         return new AiJobWorker(
                 properties.getWorkerId(), claimRepository, attemptService,
                 retryPolicy, modelPort, properties.getProviderAttemptDeadline(),
-                properties.getLeaseDuration(), AiJobWorker.ClaimScope.COACHING,
-                clock, callExecutor
+                properties.getProviderQueueStartWait(), properties.getLeaseDuration(),
+                AiJobWorker.ClaimScope.COACHING, clock, callExecutor
         );
     }
 

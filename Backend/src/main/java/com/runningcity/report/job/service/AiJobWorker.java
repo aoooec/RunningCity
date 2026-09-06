@@ -18,10 +18,12 @@ import java.time.Instant;
 import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public final class AiJobWorker {
     private static final String LEGACY_INPUT_KIND = "V1_REPORT_COMPAT";
@@ -32,6 +34,7 @@ public final class AiJobWorker {
     private final AiJobRetryPolicy retryPolicy;
     private final AiModelPort modelPort;
     private final Duration providerAttemptDeadline;
+    private final Duration providerQueueStartWait;
     private final Duration leaseDuration;
     private final ClaimScope claimScope;
     private final Clock clock;
@@ -66,12 +69,33 @@ public final class AiJobWorker {
             Clock clock,
             ExecutorService callExecutor
     ) {
+        this(
+                workerId, claimRepository, attemptService, retryPolicy, modelPort,
+                providerAttemptDeadline, Duration.ofSeconds(5), leaseDuration,
+                claimScope, clock, callExecutor
+        );
+    }
+
+    public AiJobWorker(
+            String workerId,
+            AiGenerationJobClaimRepository claimRepository,
+            AiJobAttemptService attemptService,
+            AiJobRetryPolicy retryPolicy,
+            AiModelPort modelPort,
+            Duration providerAttemptDeadline,
+            Duration providerQueueStartWait,
+            Duration leaseDuration,
+            ClaimScope claimScope,
+            Clock clock,
+            ExecutorService callExecutor
+    ) {
         this.workerId = workerId;
         this.claimRepository = claimRepository;
         this.attemptService = attemptService;
         this.retryPolicy = retryPolicy;
         this.modelPort = modelPort;
         this.providerAttemptDeadline = providerAttemptDeadline;
+        this.providerQueueStartWait = providerQueueStartWait;
         this.leaseDuration = leaseDuration;
         this.claimScope = claimScope;
         this.clock = clock;
@@ -112,9 +136,8 @@ public final class AiJobWorker {
         if (COACHING_INPUT_KIND.equals(claim.inputKind()) && audit == null) {
             return finishBeforeProviderCall(claim, AiJobErrorCode.VALIDATION_DOMAIN);
         }
-        attemptService.markProviderCallStarted(claim, workerId, clock.instant(), audit);
         try {
-            AiModelResult result = call(claim, prepared);
+            AiModelResult result = call(claim, prepared, audit);
             if (COACHING_INPUT_KIND.equals(claim.inputKind())) {
                 if (result.coachingResult() == null) {
                     return finishFailure(claim, AiJobErrorCode.VALIDATION_DOMAIN);
@@ -133,37 +156,135 @@ public final class AiJobWorker {
             return completed == AiJobState.SUCCEEDED
                     ? RunOutcome.SUCCEEDED
                     : RunOutcome.FAILED_FINAL;
+        } catch (ProviderAdmissionFailure failure) {
+            return finishBeforeProviderCall(
+                    claim, AiJobErrorCode.INFRASTRUCTURE_TEMPORARY
+            );
         } catch (AiModelFailure failure) {
             return finishFailure(claim, failure.errorCode());
         }
     }
 
-    private AiModelResult call(ClaimedJob claim, AiPreparedCall prepared) {
+    private AiModelResult call(
+            ClaimedJob claim,
+            AiPreparedCall prepared,
+            AiProviderRequestAudit audit
+    ) {
         if (!LEGACY_INPUT_KIND.equals(claim.inputKind())
                 && !COACHING_INPUT_KIND.equals(claim.inputKind())) {
             throw new AiModelFailure(AiModelFailure.Kind.PERMANENT);
         }
-        Future<AiModelResult> future;
+        ProviderCallGate gate = new ProviderCallGate();
+        ProviderCallTask task = new ProviderCallTask(() -> {
+            if (!gate.awaitAuthorization()) {
+                throw new ProviderAdmissionFailure();
+            }
+            return prepared.execute(providerAttemptDeadline);
+        });
         try {
-            future = callExecutor.submit(
-                    () -> prepared.execute(providerAttemptDeadline)
-            );
+            callExecutor.execute(task);
         } catch (RejectedExecutionException rejected) {
-            throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
+            task.cancelBeforeStart();
+            throw new ProviderAdmissionFailure();
         }
         try {
-            return future.get(providerAttemptDeadline.toMillis(), TimeUnit.MILLISECONDS);
+            if (!task.awaitStart(providerQueueStartWait)
+                    && task.cancelBeforeStart()) {
+                throw new ProviderAdmissionFailure();
+            }
+            try {
+                attemptService.markProviderCallStarted(
+                        claim, workerId, clock.instant(), audit
+                );
+            } catch (RuntimeException auditFailure) {
+                gate.abort();
+                task.cancel(false);
+                throw new ProviderAdmissionFailure();
+            }
+            gate.authorize();
+            return task.get(providerAttemptDeadline.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException timeout) {
-            future.cancel(true);
+            task.cancel(true);
             throw new AiModelFailure(AiModelFailure.Kind.TIMEOUT);
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
             throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
         } catch (ExecutionException execution) {
+            if (execution.getCause() instanceof ProviderAdmissionFailure failure) {
+                throw failure;
+            }
             if (execution.getCause() instanceof AiModelFailure failure) {
                 throw failure;
             }
             throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
+        }
+    }
+
+    private static final class ProviderCallGate {
+        private static final int WAITING = 0;
+        private static final int AUTHORIZED = 1;
+        private static final int ABORTED = 2;
+        private final AtomicInteger state = new AtomicInteger(WAITING);
+        private final CountDownLatch decided = new CountDownLatch(1);
+
+        private boolean awaitAuthorization() {
+            try {
+                decided.await();
+                return state.get() == AUTHORIZED;
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        private void authorize() {
+            if (!state.compareAndSet(WAITING, AUTHORIZED)) {
+                throw new IllegalStateException("provider call authorization already decided");
+            }
+            decided.countDown();
+        }
+
+        private void abort() {
+            if (state.compareAndSet(WAITING, ABORTED)) {
+                decided.countDown();
+            }
+        }
+    }
+
+    private static final class ProviderCallTask extends FutureTask<AiModelResult> {
+        private static final int QUEUED = 0;
+        private static final int STARTED = 1;
+        private static final int CANCELLED_BEFORE_START = 2;
+        private final AtomicInteger startState = new AtomicInteger(QUEUED);
+        private final CountDownLatch started = new CountDownLatch(1);
+
+        private ProviderCallTask(java.util.concurrent.Callable<AiModelResult> call) {
+            super(call);
+        }
+
+        @Override
+        public void run() {
+            if (!startState.compareAndSet(QUEUED, STARTED)) return;
+            started.countDown();
+            super.run();
+        }
+
+        private boolean awaitStart(Duration timeout) throws InterruptedException {
+            return started.await(timeout.toNanos(), TimeUnit.NANOSECONDS);
+        }
+
+        private boolean cancelBeforeStart() {
+            if (!startState.compareAndSet(QUEUED, CANCELLED_BEFORE_START)) {
+                return false;
+            }
+            super.cancel(false);
+            return true;
+        }
+    }
+
+    private static final class ProviderAdmissionFailure extends RuntimeException {
+        private ProviderAdmissionFailure() {
+            super("provider admission failed", null, false, false);
         }
     }
 
