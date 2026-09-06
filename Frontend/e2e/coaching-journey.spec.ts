@@ -195,7 +195,7 @@ test.beforeEach(async ({ page }) => {
     if (sessionStorage.getItem("rcv2-webview-guest-catalog") !== "1") {
       localStorage.setItem("auth", JSON.stringify({
         state: {
-          user: { userId: owner, nickname: "E2E 러너", totalExp: 0 },
+          user: { userId: owner, nickname: "도시러너", totalExp: 0 },
           accessToken: token,
           accessTokenExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
         },
@@ -232,7 +232,7 @@ test.beforeEach(async ({ page }) => {
         svg.setAttribute("width", "100%");
         svg.setAttribute("height", "100%");
         svg.setAttribute("role", "img");
-        svg.setAttribute("aria-label", "합성 러닝 경로");
+        svg.setAttribute("aria-label", "러닝 경로");
         for (let offset = 30; offset < 320; offset += 50) {
           const vertical = document.createElementNS(namespace, "path");
           vertical.setAttribute("d", `M${offset} 0 L${Math.max(0, offset - 80)} 260`);
@@ -353,7 +353,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
   await expect(page.getByText("이번 달리기 기록을 바탕으로 다음 목표를 준비했어요."))
     .toBeVisible();
   await expect(page.getByTestId("report-route-map")).toBeVisible();
-  await expect(page.getByRole("img", { name: "합성 러닝 경로" })).toBeVisible();
+  await expect(page.getByRole("img", { name: "러닝 경로" })).toBeVisible();
   await captureEvidence(
     page,
     "02-proposal-actions.png",
@@ -954,6 +954,52 @@ async function captureDetailErrorState(page: Page) {
 }
 
 async function captureLegacyWebviewRoutes(page: Page, detailSessionId: number) {
+  await page.route("**/friends/ranking?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: 200,
+        code: "COMMON_2000",
+        message: "친구 랭킹 조회 성공",
+        data: [{
+          rank: 1,
+          userId,
+          nickname: "도시러너",
+          profileImageUrl: "",
+          level: 1,
+          totalExp: 0,
+          isMe: true,
+        }],
+      }),
+    });
+  });
+  await page.route("**/friends/my-code?*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        status: 200,
+        code: "COMMON_2000",
+        message: "친구 코드 조회 성공",
+        data: { userCode: "CITY-2026" },
+      }),
+    });
+  });
+  for (const endpoint of ["sent-requests", "received-requests"]) {
+    await page.route(`**/friends/${endpoint}?*`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: 200,
+          code: "COMMON_2000",
+          message: "친구 요청 조회 성공",
+          data: [],
+        }),
+      });
+    });
+  }
   await page.route("**/showroom/office/*", async (route) => {
     await route.fulfill({
       status: 200,
@@ -1067,7 +1113,7 @@ async function captureLegacyWebviewRoutes(page: Page, detailSessionId: number) {
 
 async function captureLegacyWebviewModals(page: Page) {
   const item = {
-    itemId: 1, category: "clothes", subcategory: "tshirt", name: "합성 러닝 셔츠",
+    itemId: 1, category: "clothes", subcategory: "tshirt", name: "네온 러닝 셔츠",
     assetKey: "synthetic-shirt", basePath: "/synthetic/missing.png", rarity: "rare",
     priceCr: 100, isPurchased: false,
   };
@@ -1085,19 +1131,19 @@ async function captureLegacyWebviewModals(page: Page) {
     { flow: "setting", step: "goal", file: "33-modal-setting-goal.png", screen: "Modal · profile distance goal" },
     { flow: "setting", step: "tutorial", file: "34-modal-tutorial.png", screen: "Modal · tutorial" },
     { flow: "alert", step: "root", file: "35-modal-alert.png", screen: "Modal · notification" },
-    { flow: "user", step: "modify", file: "36-modal-user-modify.png", screen: "Modal · edit nickname", payload: { nickname: "E2E러너", userId } },
+    { flow: "user", step: "modify", file: "36-modal-user-modify.png", screen: "Modal · edit nickname", payload: { nickname: "도시러너", userId } },
     { flow: "user", step: "confirm", file: "37-modal-user-confirm.png", screen: "Modal · user change saved" },
     { flow: "entry", step: "root", file: "38-modal-entry-root.png", screen: "Modal · entry settings" },
-    { flow: "entry", step: "level", file: "39-modal-entry-level.png", screen: "Modal · entry start", payload: { entryName: "합성 기지", baseId: 1, userId } },
+    { flow: "entry", step: "level", file: "39-modal-entry-level.png", screen: "Modal · entry start", payload: { entryName: "중앙 광장 기지", baseId: 1, userId } },
     { flow: "mission", step: "root", file: "40-modal-mission-root.png", screen: "Modal · daily and weekly mission", waitMillis: 1_200 },
     { flow: "mission", step: "confirm", file: "41-modal-mission-confirm.png", screen: "Modal · mission reward received", payload: { date: "2026-09-06" } },
     { flow: "boutique", step: "purchaseConfirm", file: "42-modal-boutique-purchase.png", screen: "Modal · boutique purchase", payload: { item, userCurrency: 500 } },
-    { flow: "boutique", step: "gachaResult", file: "43-modal-boutique-gacha.png", screen: "Modal · gacha result", waitMillis: 2_200, payload: { result: { sessionId: "synthetic", drawType: "single", totalDraws: 1, spentCredit: 50, remainingCredit: 450, items: [{ itemId: 1, itemName: "합성 러닝 셔츠", category: "clothes", subcategory: "tshirt", rarity: "rare", path: "/synthetic/missing.png", isNew: true }] } } },
+    { flow: "boutique", step: "gachaResult", file: "43-modal-boutique-gacha.png", screen: "Modal · gacha result", waitMillis: 2_200, payload: { result: { sessionId: "catalog-1", drawType: "single", totalDraws: 1, spentCredit: 50, remainingCredit: 450, items: [{ itemId: 1, itemName: "네온 러닝 셔츠", category: "clothes", subcategory: "tshirt", rarity: "rare", path: "/catalog/missing.png", isNew: true }] } } },
     { flow: "privacySetting", step: "root", file: "44-modal-privacy-root.png", screen: "Modal · privacy settings" },
     { flow: "privacySetting", step: "confirm", file: "45-modal-privacy-confirm.png", screen: "Modal · privacy saved" },
     { flow: "privacySetting", step: "alert", file: "46-modal-privacy-alert.png", screen: "Modal · privacy tag limit" },
-    { flow: "showroom", step: "alert", file: "47-modal-showroom-alert.png", screen: "Modal · showroom saved", payload: { msg: "합성 착장이 저장되었습니다." } },
-    { flow: "common", step: "fail", file: "48-modal-common-fail.png", screen: "Modal · common failure", payload: { message: "합성 요청을 처리하지 못했습니다." } },
+    { flow: "showroom", step: "alert", file: "47-modal-showroom-alert.png", screen: "Modal · showroom saved", payload: { msg: "착장이 저장되었습니다." } },
+    { flow: "common", step: "fail", file: "48-modal-common-fail.png", screen: "Modal · common failure", payload: { message: "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요." } },
   ];
   for (const modal of modals) {
     await openCatalogModal(page, modal.flow, modal.step, modal.payload);
@@ -1181,7 +1227,7 @@ async function captureGuestWebviewRoutes(page: Page) {
     sessionStorage.removeItem("rcv2-webview-guest-catalog");
     localStorage.setItem("auth", JSON.stringify({
       state: {
-        user: { userId: owner, nickname: "E2E 러너", totalExp: 0 },
+        user: { userId: owner, nickname: "도시러너", totalExp: 0 },
         accessToken: token,
         accessTokenExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString(),
       },
