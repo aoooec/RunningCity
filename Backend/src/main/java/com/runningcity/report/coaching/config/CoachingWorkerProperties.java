@@ -15,6 +15,9 @@ public class CoachingWorkerProperties {
     private Duration providerAttemptDeadline = Duration.ofSeconds(100);
     private Duration leaseDuration = Duration.ofSeconds(120);
     private Duration pollInterval = Duration.ofSeconds(30);
+    private int providerConcurrency = 1;
+    private int maxJobsPerDrain = 32;
+    private Duration maxDrainDuration = Duration.ofSeconds(5);
     private List<Duration> backoff = new ArrayList<>(List.of(
             Duration.ofSeconds(30),
             Duration.ofMinutes(2)
@@ -77,6 +80,30 @@ public class CoachingWorkerProperties {
         this.pollInterval = pollInterval;
     }
 
+    public int getProviderConcurrency() {
+        return providerConcurrency;
+    }
+
+    public void setProviderConcurrency(int providerConcurrency) {
+        this.providerConcurrency = providerConcurrency;
+    }
+
+    public int getMaxJobsPerDrain() {
+        return maxJobsPerDrain;
+    }
+
+    public void setMaxJobsPerDrain(int maxJobsPerDrain) {
+        this.maxJobsPerDrain = maxJobsPerDrain;
+    }
+
+    public Duration getMaxDrainDuration() {
+        return maxDrainDuration;
+    }
+
+    public void setMaxDrainDuration(Duration maxDrainDuration) {
+        this.maxDrainDuration = maxDrainDuration;
+    }
+
     public List<Duration> getBackoff() {
         return List.copyOf(backoff);
     }
@@ -106,6 +133,17 @@ public class CoachingWorkerProperties {
         requirePositive(providerAttemptDeadline, "provider-attempt-deadline");
         requirePositive(leaseDuration, "lease-duration");
         requirePositive(pollInterval, "poll-interval");
+        requirePositive(maxDrainDuration, "max-drain-duration");
+        if (providerConcurrency < 1 || providerConcurrency > 16) {
+            throw new IllegalStateException(
+                    "coaching provider-concurrency must be between 1 and 16"
+            );
+        }
+        if (maxJobsPerDrain < 1 || maxJobsPerDrain > 1_000) {
+            throw new IllegalStateException(
+                    "coaching max-jobs-per-drain must be between 1 and 1000"
+            );
+        }
         if (workerId == null || workerId.isBlank()) {
             throw new IllegalStateException("coaching worker-id is required");
         }

@@ -23,8 +23,9 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 
 import java.time.Clock;
 import java.util.List;
-import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.Executors;
 import java.util.concurrent.ExecutorService;
+import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -49,11 +50,36 @@ public class CoachingWorkerConfiguration {
             name = "enabled",
             havingValue = "true"
     )
-    ExecutorService coachingProviderCallExecutor() {
-        return new ThreadPoolExecutor(
-                1, 1, 0L, TimeUnit.MILLISECONDS,
-                new ArrayBlockingQueue<>(1), new ThreadPoolExecutor.AbortPolicy()
+    ExecutorService coachingProviderCallExecutor(CoachingWorkerProperties properties) {
+        properties.validateWorker();
+        int concurrency = properties.getProviderConcurrency();
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                concurrency, concurrency, 0L, TimeUnit.MILLISECONDS,
+                new SynchronousQueue<>(), new ThreadPoolExecutor.AbortPolicy()
         );
+        executor.prestartAllCoreThreads();
+        return executor;
+    }
+
+    @Bean(name = "coachingDispatchCoordinatorExecutor", destroyMethod = "shutdownNow")
+    @ConditionalOnProperty(
+            prefix = "runningcity.coaching.worker",
+            name = "enabled",
+            havingValue = "true"
+    )
+    ExecutorService coachingDispatchCoordinatorExecutor() {
+        return Executors.newSingleThreadExecutor();
+    }
+
+    @Bean(name = "coachingDispatchWorkerExecutor", destroyMethod = "shutdownNow")
+    @ConditionalOnProperty(
+            prefix = "runningcity.coaching.worker",
+            name = "enabled",
+            havingValue = "true"
+    )
+    ExecutorService coachingDispatchWorkerExecutor(CoachingWorkerProperties properties) {
+        properties.validateWorker();
+        return Executors.newFixedThreadPool(properties.getProviderConcurrency());
     }
 
     @Bean(name = "coachingAiJobAttemptService")
@@ -122,18 +148,36 @@ public class CoachingWorkerConfiguration {
         );
     }
 
+    @Bean(name = "coachingJobDispatcher")
+    @ConditionalOnProperty(
+            prefix = "runningcity.coaching.worker",
+            name = "enabled",
+            havingValue = "true"
+    )
+    CoachingJobDispatcher coachingJobDispatcher(
+            @Qualifier("coachingAiJobRecoveryScheduler")
+            AiJobRecoveryScheduler recovery,
+            @Qualifier("coachingAiJobWorker") AiJobWorker worker,
+            CoachingWorkerProperties properties,
+            Clock clock,
+            @Qualifier("coachingDispatchCoordinatorExecutor")
+            ExecutorService coordinatorExecutor,
+            @Qualifier("coachingDispatchWorkerExecutor")
+            ExecutorService workerExecutor
+    ) {
+        return new CoachingJobDispatcher(
+                recovery, worker, properties, clock,
+                coordinatorExecutor, workerExecutor
+        );
+    }
+
     @Bean(name = "coachingAiRuntime")
     @ConditionalOnProperty(
             prefix = "runningcity.coaching.worker",
             name = "enabled",
             havingValue = "true"
     )
-    CoachingAiRuntime coachingAiRuntime(
-            @Qualifier("coachingAiJobRecoveryScheduler")
-            AiJobRecoveryScheduler scheduler,
-            @Qualifier("coachingAiJobWorker") AiJobWorker worker,
-            Clock clock
-    ) {
-        return new CoachingAiRuntime(scheduler, worker, clock);
+    CoachingAiRuntime coachingAiRuntime(CoachingJobDispatcher dispatcher) {
+        return new CoachingAiRuntime(dispatcher);
     }
 }

@@ -1,6 +1,7 @@
 package com.runningcity.report.job.service;
 
 import com.runningcity.report.coaching.config.CoachingAiRuntime;
+import com.runningcity.report.coaching.config.CoachingJobDispatcher;
 import com.runningcity.report.job.config.AiRecoveryProperties;
 import com.runningcity.report.job.port.AiModelPort;
 import com.runningcity.report.job.port.AiPreparedCall;
@@ -47,21 +48,13 @@ class AiRecoveryRuntimeTest {
     }
 
     @Test
-    void coachingPollTouchesOnlyCoachingRecoveryScope() {
-        AiJobRecoveryScheduler scheduler = mock(AiJobRecoveryScheduler.class);
-        AiJobWorker worker = mock(AiJobWorker.class);
-        CoachingAiRuntime runtime = new CoachingAiRuntime(
-                scheduler, worker, Clock.fixed(NOW, ZoneOffset.UTC)
-        );
+    void coachingPollWakesAsynchronousDispatcher() {
+        CoachingJobDispatcher dispatcher = mock(CoachingJobDispatcher.class);
+        CoachingAiRuntime runtime = new CoachingAiRuntime(dispatcher);
 
         runtime.poll();
 
-        var order = inOrder(scheduler, worker);
-        order.verify(scheduler).recoverExpiredCoachingLeases(NOW);
-        order.verify(scheduler).releaseDueCoachingRetries(NOW);
-        order.verify(worker).runOne();
-        verify(scheduler, never()).recoverExpiredLeases(any());
-        verify(scheduler, never()).releaseDueRetries(any());
+        verify(dispatcher).wake();
     }
 
     @Test

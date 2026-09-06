@@ -1,25 +1,12 @@
 package com.runningcity.report.coaching.config;
 
-import com.runningcity.report.job.service.AiJobRecoveryScheduler;
-import com.runningcity.report.job.service.AiJobWorker;
 import org.springframework.scheduling.annotation.Scheduled;
 
-import java.time.Clock;
-import java.time.Instant;
-
 public final class CoachingAiRuntime {
-    private final AiJobRecoveryScheduler recoveryScheduler;
-    private final AiJobWorker worker;
-    private final Clock clock;
+    private final CoachingJobDispatcher dispatcher;
 
-    public CoachingAiRuntime(
-            AiJobRecoveryScheduler recoveryScheduler,
-            AiJobWorker worker,
-            Clock clock
-    ) {
-        this.recoveryScheduler = recoveryScheduler;
-        this.worker = worker;
-        this.clock = clock;
+    public CoachingAiRuntime(CoachingJobDispatcher dispatcher) {
+        this.dispatcher = dispatcher;
     }
 
     @Scheduled(
@@ -27,9 +14,6 @@ public final class CoachingAiRuntime {
             initialDelayString = "${runningcity.coaching.worker.poll-interval:30000}"
     )
     public void poll() {
-        Instant now = clock.instant();
-        recoveryScheduler.recoverExpiredCoachingLeases(now);
-        recoveryScheduler.releaseDueCoachingRetries(now);
-        worker.runOne();
+        dispatcher.wake();
     }
 }

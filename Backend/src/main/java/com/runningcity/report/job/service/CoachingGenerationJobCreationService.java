@@ -3,8 +3,10 @@ package com.runningcity.report.job.service;
 import com.runningcity.report.coaching.input.CoachingInputFreezer;
 import com.runningcity.report.coaching.input.CoachingInputRepository;
 import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
+import com.runningcity.report.coaching.config.CoachingJobReadyEvent;
 import com.runningcity.report.coaching.config.CoachingWorkerProperties;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
@@ -18,6 +20,7 @@ public class CoachingGenerationJobCreationService {
     private final CoachingInputRepository inputs;
     private final CoachingInputFreezer freezer;
     private final CoachingSessionLaneService lanes;
+    private final ApplicationEventPublisher events;
     private final int maxAttempts;
 
     @Autowired
@@ -26,9 +29,10 @@ public class CoachingGenerationJobCreationService {
             CoachingInputRepository inputs,
             CoachingInputFreezer freezer,
             CoachingSessionLaneService lanes,
-            CoachingWorkerProperties properties
+            CoachingWorkerProperties properties,
+            ApplicationEventPublisher events
     ) {
-        this(jdbc, inputs, freezer, lanes, properties.getMaxAttempts());
+        this(jdbc, inputs, freezer, lanes, properties.getMaxAttempts(), events);
         properties.validateJobCreation();
     }
 
@@ -39,6 +43,17 @@ public class CoachingGenerationJobCreationService {
             CoachingSessionLaneService lanes,
             int maxAttempts
     ) {
+        this(jdbc, inputs, freezer, lanes, maxAttempts, ignored -> { });
+    }
+
+    CoachingGenerationJobCreationService(
+            JdbcClient jdbc,
+            CoachingInputRepository inputs,
+            CoachingInputFreezer freezer,
+            CoachingSessionLaneService lanes,
+            int maxAttempts,
+            ApplicationEventPublisher events
+    ) {
         if (maxAttempts < 1 || maxAttempts > 10) {
             throw new IllegalArgumentException("maxAttempts must be between 1 and 10");
         }
@@ -46,6 +61,7 @@ public class CoachingGenerationJobCreationService {
         this.inputs = inputs;
         this.freezer = freezer;
         this.lanes = lanes;
+        this.events = events;
         this.maxAttempts = maxAttempts;
     }
 
@@ -79,6 +95,7 @@ public class CoachingGenerationJobCreationService {
         if (!retained.equals(inputId.orElseThrow())) {
             throw new DataIntegrityViolationException("coaching job immutable input mismatch");
         }
+        events.publishEvent(new CoachingJobReadyEvent());
         return ProcessingResult.jobReady(retained);
     }
 

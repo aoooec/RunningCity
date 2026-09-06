@@ -12,6 +12,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -42,6 +45,9 @@ class CoachingWorkerConfigurationTest {
         assertEquals(Duration.ofSeconds(90), properties.getProviderReadTimeout());
         assertEquals(Duration.ofSeconds(100), properties.getProviderAttemptDeadline());
         assertEquals(Duration.ofSeconds(120), properties.getLeaseDuration());
+        assertEquals(1, properties.getProviderConcurrency());
+        assertEquals(32, properties.getMaxJobsPerDrain());
+        assertEquals(Duration.ofSeconds(5), properties.getMaxDrainDuration());
     }
 
     @Test
@@ -92,8 +98,16 @@ class CoachingWorkerConfigurationTest {
                 .run(context -> {
                     assertThat(context).hasNotFailed();
                     assertThat(context).hasSingleBean(CoachingAiRuntime.class);
+                    assertThat(context).hasSingleBean(CoachingJobDispatcher.class);
                     assertThat(context).hasSingleBean(AiJobWorker.class);
                     assertThat(context).doesNotHaveBean(AiModelPort.class);
+                    ExecutorService executor = context.getBean(
+                            "coachingProviderCallExecutor", ExecutorService.class
+                    );
+                    assertThat(executor).isInstanceOf(ThreadPoolExecutor.class);
+                    assertThat(((ThreadPoolExecutor) executor).getCorePoolSize()).isEqualTo(1);
+                    assertThat(((ThreadPoolExecutor) executor).getQueue())
+                            .isInstanceOf(SynchronousQueue.class);
                 });
     }
 }

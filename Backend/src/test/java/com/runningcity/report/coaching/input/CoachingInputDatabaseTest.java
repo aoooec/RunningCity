@@ -12,6 +12,8 @@ import com.runningcity.report.coaching.readiness.CoachingReadinessActivator;
 import com.runningcity.report.coaching.activation.CoachingSessionLaneRepository;
 import com.runningcity.report.coaching.activation.CoachingSessionLaneService;
 import com.runningcity.report.coaching.config.CoachingWorkerProperties;
+import com.runningcity.report.coaching.config.CoachingJobDispatcher;
+import com.runningcity.report.coaching.config.CoachingJobReadyWakeListener;
 import com.runningcity.report.coaching.readiness.CoachingReadinessRepository;
 import com.runningcity.report.coaching.readiness.CoachingReadinessSourceSet;
 import com.runningcity.report.coaching.status.CoachingStatusRepository;
@@ -107,12 +109,26 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class CoachingInputDatabaseTest {
+
+    @Test
+    void committedJobCreationImmediatelySignalsDispatcher() {
+        try (Fixture fixture = fixture()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+
+            fixture.context.getBean(CoachingGenerationJobCreationService.class)
+                    .processSourceSet(source.sourceSetId());
+
+            verify(fixture.dispatcher).wake();
+        }
+    }
 
     @Test
     void emptyGpsPhoneFinishFlowsFromHttpToMissingEvaluationAndPublicReport()
@@ -1116,8 +1132,10 @@ class CoachingInputDatabaseTest {
         private final CoachingReadinessActivator activator;
         private final CoachingInputFreezer freezer;
         private final CoachingInputReconciler reconciler;
+        private final CoachingJobDispatcher dispatcher;
 
         private Fixture(DriverManagerDataSource dataSource) {
+            dispatcher = mock(CoachingJobDispatcher.class);
             context = new AnnotationConfigApplicationContext();
             context.register(TransactionConfiguration.class);
             context.registerBean(DataSource.class, () -> dataSource);
@@ -1131,6 +1149,8 @@ class CoachingInputDatabaseTest {
             context.registerBean(CoachingSessionLaneRepository.class);
             context.registerBean(CoachingSessionLaneService.class);
             context.registerBean(CoachingWorkerProperties.class);
+            context.registerBean(CoachingJobDispatcher.class, () -> dispatcher);
+            context.registerBean(CoachingJobReadyWakeListener.class);
             context.registerBean(CoachingGenerationJobCreationService.class);
             context.registerBean(CoachingInputReconciler.class);
             context.registerBean(MissionEvaluationRepository.class);
