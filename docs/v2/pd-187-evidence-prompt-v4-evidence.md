@@ -44,10 +44,33 @@ for REPORT_ONLY.
 - The AI recovery restart/timeout/retry scenarios passed at
   `.evidence/raw/RCV2-AI-RECOVERY-001/20260906T091100Z-cf446f5b`.
 
-No OpenAI call was made for V4. No prompt, provider response, credential,
-personal data, production concurrency, timeout/retry policy, Hikari setting,
-mission transition, legacy report, activation path, portfolio, resume, or cover
-letter was changed. A V4 live-model probe requires separate approval.
+The first V4 implementation validation made no OpenAI call. A later separately
+approved live-model gate at exact HEAD
+`632737479ff40522689e31231fe6e4a4564d18db` stopped during its concurrency-1
+stage because the temporary safe-summary harness raised a local
+`NullPointerException` after the stage returned. The failure was in aggregate
+serialization: a successful call has a null error code, and the harness passed
+that null to an immutable set membership check.
+
+The first planned REPORT_ONLY call is proven successful through schema, domain,
+evidence, branch, exact-model, and bounded per-call token checks. It had all four
+evidence references available, but the selected count and response text were not
+retained. The sequential control flow proves between two and four provider calls
+occurred; the exact count and later-call outcomes were lost before the summary
+write, so they are not inferred. Retry count was zero and the 12-call hard cap
+was not approached. Concurrency 2 and 4 were not started after the unexpected
+local error.
+
+The representative response write followed summary serialization, so no
+REPORT_ONLY or PROPOSAL body was persisted and human semantic review could not
+be completed. No prompt, provider response, envelope, credential, personal data,
+or raw log was retained. The temporary harness was removed and no additional
+OpenAI call was made. Details are in
+`docs/v2/fixtures/pd-187-evidence-prompt-v4-live-gate-summary.json`.
+
+Production concurrency, timeout/retry policy, Hikari setting, mission
+transition, legacy report, activation path, portfolio, resume, and cover letter
+remain unchanged.
 
 ## Commits
 

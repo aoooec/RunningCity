@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "dataset": "PD187-OPENAI-V4-STAGED-GATE-V1",
+  "execution_head": "632737479ff40522689e31231fe6e4a4564d18db",
+  "model": "gpt-5.4-mini-2026-03-17",
+  "source": "SYNTHETIC_INPUT_ACTUAL_OPENAI",
+  "production_traffic": false,
+  "prompt_version": "RUN_COACHING_PROMPT_V4",
+  "status": "STOPPED_UNEXPECTED_LOCAL_AGGREGATION_ERROR",
+  "hard_cap_calls": 12,
+  "provider_calls": {
+    "exact_known": false,
+    "lower_bound": 2,
+    "upper_bound": 4,
+    "reason": "SAFE_SUMMARY_SERIALIZATION_FAILED_BEFORE_AGGREGATE_WRITE"
+  },
+  "retries": 0,
+  "stages": [
+    {
+      "name": "SEQUENTIAL_RELIABILITY_GATE",
+      "provider_concurrency": 1,
+      "planned_calls": 4,
+      "entered": true,
+      "first_call_branch": "REPORT_ONLY",
+      "first_call_schema_domain_evidence_branch_target_valid": true,
+      "first_call_available_evidence_ref_count": 4,
+      "first_call_selected_evidence_ref_count": null,
+      "later_call_outcomes_known": false
+    },
+    {
+      "name": "CONCURRENCY_2_COMPARISON",
+      "provider_concurrency": 2,
+      "entered": false,
+      "blocked_by_previous_stage": true
+    },
+    {
+      "name": "CONCURRENCY_4_COMPARISON",
+      "provider_concurrency": 4,
+      "entered": false,
+      "blocked_by_previous_stage": true
+    }
+  ],
+  "failure": {
+    "layer": "LOCAL_SAFE_AGGREGATION",
+    "type": "NullPointerException",
+    "cause": "NULL_SUCCESS_ERROR_CODE_PASSED_TO_IMMUTABLE_SET_CONTAINS",
+    "provider_failure": false,
+    "validation_detail": null
+  },
+  "latency_and_tokens_available": false,
+  "http_429_known": false,
+  "http_5xx_known": false,
+  "timeouts_known": false,
+  "unexpected_provider_errors_known": false,
+  "cost_risk_known": false,
+  "report_only_representative_available": false,
+  "proposal_representative_available": false,
+  "human_semantic_review_completed": false,
+  "raw_prompt_retained": false,
+  "raw_response_retained": false,
+  "provider_envelope_retained": false,
+  "credential_retained": false,
+  "personal_data_retained": false,
+  "temporary_harness_removed": true,
+  "additional_calls_after_stop": 0,
+  "next_action": "NO_FURTHER_OPENAI_CALL_WITHOUT_NEW_EXPLICIT_APPROVAL"
+}
