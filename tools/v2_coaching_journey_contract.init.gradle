@@ -1,0 +1,8 @@
+allprojects {
+    tasks.register('printCoachingJourneyContractClasspath') {
+        dependsOn tasks.named('testClasses')
+        doLast {
+            println sourceSets.test.runtimeClasspath.asPath
+        }
+    }
+}
