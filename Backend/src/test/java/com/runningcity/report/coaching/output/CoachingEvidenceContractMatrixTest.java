@@ -1,6 +1,7 @@
 package com.runningcity.report.coaching.output;
 
 import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
+import com.runningcity.report.coaching.evidence.CoachingEvidenceAvailability;
 import com.runningcity.report.coaching.input.RunCoachingInputV1;
 import org.junit.jupiter.api.Test;
 
@@ -10,7 +11,9 @@ import java.util.List;
 import static com.runningcity.report.coaching.output.CoachingOutputValidationException.ErrorCode;
 import static com.runningcity.report.coaching.output.RunCoachingOutputV1.EvidenceRef;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoachingEvidenceContractMatrixTest {
     private static final List<EvidenceRef> ALL_AVAILABLE = List.of(
@@ -25,8 +28,8 @@ class CoachingEvidenceContractMatrixTest {
     private final CoachingOutputDomainValidator validator = new CoachingOutputDomainValidator();
 
     @Test
-    void oneTwoAndThreeDistinctAvailableRefsPassForBothBranchesAndFields() {
-        for (int count = 1; count <= 3; count++) {
+    void oneThroughFourDistinctAvailableRefsPassForBothBranchesAndFields() {
+        for (int count = 1; count <= 4; count++) {
             List<EvidenceRef> evidence = ALL_AVAILABLE.subList(0, count);
             validator.validate(allAvailable(reportOnlyEnvelope()), reportOnly(evidence));
             validator.validate(allAvailable(proposalEnvelope()), proposal(evidence, evidence));
@@ -34,10 +37,17 @@ class CoachingEvidenceContractMatrixTest {
     }
 
     @Test
-    void zeroFourAndDuplicateRefsFailAsOutputEvidenceForEachField() {
+    void allFourAvailableRefsPassForReportOnlyAndBothProposalFields() {
+        validator.validate(allAvailable(reportOnlyEnvelope()), reportOnly(ALL_AVAILABLE));
+        validator.validate(
+                allAvailable(proposalEnvelope()), proposal(ALL_AVAILABLE, ALL_AVAILABLE)
+        );
+    }
+
+    @Test
+    void zeroAndDuplicateRefsFailAsOutputEvidenceForEachField() {
         List<List<EvidenceRef>> invalid = List.of(
                 List.of(),
-                ALL_AVAILABLE,
                 List.of(EvidenceRef.CURRENT_DISTANCE_OUTCOME,
                         EvidenceRef.CURRENT_DISTANCE_OUTCOME)
         );
@@ -45,6 +55,29 @@ class CoachingEvidenceContractMatrixTest {
             assertEvidenceFailure(allAvailable(reportOnlyEnvelope()), reportOnly(evidence));
             assertEvidenceFailure(allAvailable(proposalEnvelope()), proposal(evidence, VALID));
             assertEvidenceFailure(allAvailable(proposalEnvelope()), proposal(VALID, evidence));
+        }
+    }
+
+    @Test
+    void everyNonemptyUniqueSubsetPassesForAvailabilitySizesOneThroughFour() {
+        for (int availableCount = 1; availableCount <= ALL_AVAILABLE.size(); availableCount++) {
+            List<EvidenceRef> available = ALL_AVAILABLE.subList(0, availableCount);
+            for (int mask = 1; mask < (1 << availableCount); mask++) {
+                List<EvidenceRef> selection = new java.util.ArrayList<>();
+                for (int index = 0; index < availableCount; index++) {
+                    if ((mask & (1 << index)) != 0) selection.add(available.get(index));
+                }
+                assertTrue(CoachingEvidenceAvailability.isValidSelection(selection, available));
+            }
+            assertFalse(CoachingEvidenceAvailability.isValidSelection(List.of(), available));
+            assertFalse(CoachingEvidenceAvailability.isValidSelection(
+                    List.of(available.get(0), available.get(0)), available
+            ));
+            if (availableCount < ALL_AVAILABLE.size()) {
+                assertFalse(CoachingEvidenceAvailability.isValidSelection(
+                        List.of(ALL_AVAILABLE.get(availableCount)), available
+                ));
+            }
         }
     }
 

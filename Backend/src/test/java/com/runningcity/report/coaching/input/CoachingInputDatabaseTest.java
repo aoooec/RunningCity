@@ -122,6 +122,26 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class CoachingInputDatabaseTest {
 
     @Test
+    void providerAuditConstraintPreservesHistoricalAndCurrentPromptVersions() {
+        try (Fixture fixture = fixture()) {
+            String definition = fixture.jdbc.sql("""
+                    SELECT pg_get_constraintdef(oid)
+                    FROM pg_constraint
+                    WHERE conname = 'ai_generation_attempt_provider_audit_chk'
+                    """).query(String.class).single();
+
+            for (String promptVersion : List.of(
+                    "RUN_COACHING_PROMPT_V1",
+                    "RUN_COACHING_PROMPT_V2",
+                    "RUN_COACHING_PROMPT_V3",
+                    "RUN_COACHING_PROMPT_V4"
+            )) {
+                assertTrue(definition.contains(promptVersion));
+            }
+        }
+    }
+
+    @Test
     void committedJobCreationImmediatelySignalsDispatcher() {
         try (Fixture fixture = fixture()) {
             long owner = fixture.user();
@@ -1011,7 +1031,7 @@ class CoachingInputDatabaseTest {
             String storedHash = fixture.jdbc.sql("SELECT provider_request_sha256 FROM ai_generation_attempt WHERE job_id=(SELECT job_id FROM ai_generation_job WHERE session_id=:session)")
                     .param("session", source.currentSessionId()).query(String.class).single();
             assertEquals(sha256(outbound[0]), storedHash);
-            assertEquals("RUN_COACHING_PROMPT_V3", fixture.scalarString("""
+            assertEquals("RUN_COACHING_PROMPT_V4", fixture.scalarString("""
                     SELECT provider_prompt_version FROM ai_generation_attempt
                     WHERE job_id=(SELECT job_id FROM ai_generation_job
                                   WHERE session_id=:session)
@@ -1019,7 +1039,11 @@ class CoachingInputDatabaseTest {
             assertTrue(outbound[0].contains(
                     "select only values actually present in available_evidence_refs"
             ));
-            assertTrue(outbound[0].contains("include at least 1 and at most 3 values"));
+            assertTrue(outbound[0].contains("include at least 1 value"));
+            assertFalse(outbound[0].contains("at most 3"));
+            assertTrue(outbound[0].contains(
+                    "do not include a value merely because it is available"
+            ));
             assertTrue(outbound[0].contains(
                     "Validate report.evidence_refs and proposal.evidence_refs independently"
             ));
@@ -1160,7 +1184,7 @@ class CoachingInputDatabaseTest {
                     JOIN ai_generation_job job ON job.job_id=attempt.job_id
                     WHERE job.session_id=:session
                     """, source.currentSessionId()));
-            assertEquals("RUN_COACHING_PROMPT_V3", fixture.scalarString("""
+            assertEquals("RUN_COACHING_PROMPT_V4", fixture.scalarString("""
                     SELECT attempt.provider_prompt_version
                     FROM ai_generation_attempt attempt
                     JOIN ai_generation_job job ON job.job_id=attempt.job_id

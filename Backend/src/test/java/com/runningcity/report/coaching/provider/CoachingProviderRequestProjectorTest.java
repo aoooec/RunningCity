@@ -1,11 +1,13 @@
 package com.runningcity.report.coaching.provider;
 
 import com.runningcity.report.coaching.envelope.DistanceEnvelopeResult;
+import com.runningcity.report.coaching.evidence.CoachingEvidenceAvailability;
 import com.runningcity.report.coaching.input.RunCoachingInputV1;
 import org.junit.jupiter.api.Test;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -68,15 +70,18 @@ class CoachingProviderRequestProjectorTest {
         CoachingProviderRequestV1 projected = projector.project(schemaTwo);
         String request = new String(projected.utf8(), StandardCharsets.UTF_8);
         assertEquals("2", projected.schemaVersion());
-        assertEquals("RUN_COACHING_PROMPT_V3", projected.promptVersion());
+        assertEquals("RUN_COACHING_PROMPT_V4", projected.promptVersion());
         assertTrue(request.contains("\"prior_evaluation\":{"));
         assertTrue(request.contains("\"outcome\":\"MET\""));
         assertTrue(request.contains("\"target_metres\":5000"));
         assertTrue(request.contains("PRIOR_MISSION_EVALUATION"));
         assertTrue(request.contains("including report.evidence_refs and proposal.evidence_refs"));
         assertTrue(request.contains("select only values actually present in available_evidence_refs"));
-        assertTrue(request.contains("include at least 1 and at most 3 values"));
+        assertTrue(request.contains("include at least 1 value"));
+        assertFalse(request.contains("at most 3"));
         assertTrue(request.contains("do not repeat a value within that array"));
+        assertTrue(request.contains("do not include a value merely because it is available"));
+        assertTrue(request.contains("All available values may be used"));
         assertTrue(request.contains("global schema enum"));
         assertTrue(request.contains("Validate report.evidence_refs and proposal.evidence_refs independently"));
         assertNotEquals(projector.project(legacy).sha256(), projected.sha256());
@@ -100,11 +105,46 @@ class CoachingProviderRequestProjectorTest {
         CoachingProviderRequestV1 projected = projector.project(schemaTwo);
         String request = new String(projected.utf8(), StandardCharsets.UTF_8);
 
-        assertEquals("RUN_COACHING_PROMPT_V3", projected.promptVersion());
+        assertEquals("RUN_COACHING_PROMPT_V4", projected.promptVersion());
         assertTrue(request.contains("\"available_evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\",\"TERMINAL_REFLECTION\"]"));
         assertFalse(request.contains("PRIOR_DISTANCE_ANCHOR"));
         assertFalse(request.contains("PRIOR_MISSION_EVALUATION"));
         assertForbiddenAbsent(request);
+    }
+
+    @Test
+    void projectionAndDomainShareTheExactDeterministicAvailabilityPolicy() {
+        for (RunCoachingInputV1 input : List.of(
+                currentInput(false, false, false),
+                currentInput(true, true, false),
+                currentInput(true, true, true)
+        )) {
+            String request = new String(projector.project(input).utf8(), StandardCharsets.UTF_8);
+            String expected = CoachingEvidenceAvailability.availableFor(input).stream()
+                    .map(reference -> "\"" + reference.name() + "\"")
+                    .collect(java.util.stream.Collectors.joining(","));
+            assertTrue(request.contains("\"available_evidence_refs\":[" + expected + "]"));
+            assertTrue(CoachingEvidenceAvailability.isValidSelection(
+                    CoachingEvidenceAvailability.availableFor(input),
+                    CoachingEvidenceAvailability.availableFor(input)
+            ));
+        }
+    }
+
+    @Test
+    void providerRequestAuditAcceptsEveryHistoricalAndCurrentPromptPair() {
+        byte[] bytes = "x".getBytes(StandardCharsets.UTF_8);
+        String digest = "a".repeat(64);
+        for (String[] pair : List.of(
+                new String[]{"1", "RUN_COACHING_PROMPT_V1"},
+                new String[]{"2", "RUN_COACHING_PROMPT_V2"},
+                new String[]{"2", "RUN_COACHING_PROMPT_V3"},
+                new String[]{"2", "RUN_COACHING_PROMPT_V4"}
+        )) {
+            assertEquals(pair[1], new CoachingProviderRequestV1(
+                    pair[1], pair[0], bytes, digest
+            ).promptVersion());
+        }
     }
 
     private void assertForbiddenAbsent(String request) {
@@ -132,6 +172,34 @@ class CoachingProviderRequestProjectorTest {
                         Instant.ofEpochSecond(1_699_000_000L), (short) 1, "b".repeat(64), 191L,
                         "RCV2-DISTANCE-SNAPSHOT-001", 4800L) : RunCoachingInputV1.Anchor.notApplicable(),
                 envelope
+        );
+    }
+
+    private RunCoachingInputV1 currentInput(
+            boolean proposal,
+            boolean anchorAvailable,
+            boolean priorEvaluationAvailable
+    ) {
+        RunCoachingInputV1 legacy = input(proposal);
+        RunCoachingInputV1.Anchor anchor = anchorAvailable
+                ? legacy.anchor() : RunCoachingInputV1.Anchor.notApplicable();
+        RunCoachingInputV1.PriorEvaluation prior = priorEvaluationAvailable
+                ? new RunCoachingInputV1.PriorEvaluation(
+                        RunCoachingInputV1.PriorEvaluation.State.EVALUATED,
+                        401L, 501L, "RCV2-MISSION-EVALUATOR-001",
+                        "RCV2-COACHING-CRITERIA-001", "c".repeat(64),
+                        "DISTANCE", "GTE", "METRES", 5_000L,
+                        "MET", "TARGET_REACHED", true
+                ) : RunCoachingInputV1.PriorEvaluation.notApplicable();
+        return new RunCoachingInputV1(
+                RunCoachingInputV1.SCHEMA_VERSION,
+                legacy.ownerUserId(), legacy.sourceSessionId(), legacy.sourceSetId(),
+                legacy.runStartedAt(), legacy.sourceFinishSchemaVersion(),
+                legacy.sourceFinishSha256(), legacy.distanceSnapshotId(),
+                legacy.distanceSnapshotContractVersion(), legacy.distanceStatus(),
+                legacy.distanceReason(), legacy.distanceMetres(),
+                legacy.readinessContractVersion(), legacy.reflection(), anchor,
+                legacy.envelope(), prior
         );
     }
 }
