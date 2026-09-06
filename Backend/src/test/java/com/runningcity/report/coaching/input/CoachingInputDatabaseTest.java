@@ -1007,6 +1007,19 @@ class CoachingInputDatabaseTest {
             String storedHash = fixture.jdbc.sql("SELECT provider_request_sha256 FROM ai_generation_attempt WHERE job_id=(SELECT job_id FROM ai_generation_job WHERE session_id=:session)")
                     .param("session", source.currentSessionId()).query(String.class).single();
             assertEquals(sha256(outbound[0]), storedHash);
+            assertEquals(1, fixture.jdbc.sql("""
+                    SELECT provider_call_count FROM ai_generation_attempt
+                    WHERE job_id=(SELECT job_id FROM ai_generation_job
+                                  WHERE session_id=:session)
+                    """).param("session", source.currentSessionId())
+                    .query(Integer.class).single());
+            assertEquals(1L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_attempt
+                    WHERE job_id=(SELECT job_id FROM ai_generation_job
+                                  WHERE session_id=:session)
+                      AND provider_call_started_at IS NOT NULL
+                    """).param("session", source.currentSessionId())
+                    .query(Long.class).single());
             assertEquals(0L, fixture.jdbc.sql("SELECT count(*) FROM run_ai_report WHERE session_id=:session")
                     .param("session", source.currentSessionId()).query(Long.class).single());
         }
@@ -1103,12 +1116,19 @@ class CoachingInputDatabaseTest {
                     JOIN ai_generation_job job ON job.job_id=attempt.job_id
                     WHERE job.session_id=:session
                     """, source.currentSessionId()));
-            assertEquals(1, fixture.jdbc.sql("""
+            assertEquals(0, fixture.jdbc.sql("""
                     SELECT attempt.provider_call_count FROM ai_generation_attempt attempt
                     JOIN ai_generation_job job ON job.job_id=attempt.job_id
                     WHERE job.session_id=:session
                     """).param("session", source.currentSessionId())
                     .query(Integer.class).single());
+            assertEquals(0L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session
+                      AND attempt.provider_call_started_at IS NOT NULL
+                    """).param("session", source.currentSessionId())
+                    .query(Long.class).single());
             assertEquals(1L, fixture.jdbc.sql("""
                     SELECT count(*) FROM ai_generation_job
                     WHERE session_id=:session AND next_attempt_at IS NOT NULL

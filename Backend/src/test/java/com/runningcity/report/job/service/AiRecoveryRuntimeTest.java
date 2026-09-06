@@ -79,9 +79,10 @@ class AiRecoveryRuntimeTest {
         assertEquals(AiJobWorker.RunOutcome.FAILED_RETRYABLE, worker.runOne());
 
         verify(port, never()).generate(any(), any());
-        verify(attempts).completeFailure(
+        verify(attempts).completeBeforeProviderCallFailure(
                 eq(claim), eq("worker"), any(AiJobRetryPolicy.Decision.class), eq(NOW)
         );
+        verify(attempts, never()).markProviderCallStarted(any(), any(), any(), any());
     }
 
     @Test

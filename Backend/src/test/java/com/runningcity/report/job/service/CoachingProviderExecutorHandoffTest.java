@@ -22,8 +22,11 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.SynchronousQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,7 +36,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -42,61 +47,200 @@ class CoachingProviderExecutorHandoffTest {
     private static final Instant NOW = Instant.parse("2026-09-06T00:00:00Z");
 
     @Test
-    void zeroQueueRejectsDeterministicallyBetweenCompletedCallAndNextTake()
+    void boundedQueueAcceptsContinuousSubmitAcrossCompletedCallHandoff()
             throws Exception {
-        ObservedSynchronousQueue queue = new ObservedSynchronousQueue();
         BlockingAfterFirstCallExecutor executor =
-                new BlockingAfterFirstCallExecutor(queue);
+                new BlockingAfterFirstCallExecutor();
         executor.prestartAllCoreThreads();
-        assertTrue(queue.awaitTakeCount(1));
-
         AiGenerationJobClaimRepository claims = mock(AiGenerationJobClaimRepository.class);
-        AiJobAttemptService attempts = mock(AiJobAttemptService.class);
-        ClaimedJob first = claim(1L);
-        ClaimedJob rejected = claim(2L);
-        ClaimedJob afterConsumerReady = claim(3L);
+        AiJobAttemptService attempts = successfulAttempts();
         when(claims.claimNextCoaching(eq("handoff-worker"), eq(NOW), any()))
-                .thenReturn(
-                        Optional.of(first), Optional.of(rejected),
-                        Optional.of(afterConsumerReady), Optional.empty()
-                );
-        when(attempts.completeCoachingSuccess(any(), eq("handoff-worker"), any(), eq(NOW)))
-                .thenReturn(AiJobState.SUCCEEDED);
+                .thenReturn(Optional.of(claim(1L)), Optional.of(claim(2L)));
         CountingCoachingPort provider = new CountingCoachingPort();
-        AiJobWorker worker = new AiJobWorker(
-                "handoff-worker", claims, attempts,
-                new AiJobRetryPolicy(List.of(Duration.ofSeconds(30))),
-                provider, Duration.ofSeconds(1), Duration.ofSeconds(2),
-                AiJobWorker.ClaimScope.COACHING,
-                Clock.fixed(NOW, ZoneOffset.UTC), executor
+        AiJobWorker worker = worker(
+                claims, attempts, provider, executor, Duration.ofSeconds(1)
         );
 
-        try {
+        try (ExecutorService caller = Executors.newSingleThreadExecutor()) {
             assertEquals(AiJobWorker.RunOutcome.SUCCEEDED, worker.runOne());
             assertTrue(executor.afterFirstCall.await(1, TimeUnit.SECONDS));
 
-            assertEquals(AiJobWorker.RunOutcome.FAILED_RETRYABLE, worker.runOne());
-            assertEquals(1, provider.calls.get());
+            Future<AiJobWorker.RunOutcome> second = caller.submit(worker::runOne);
+            assertTrue(awaitQueueSize(executor, 1));
+            executor.allowNextTask.countDown();
 
-            executor.allowNextTake.countDown();
-            assertTrue(queue.awaitTakeCount(2));
-            assertEquals(AiJobWorker.RunOutcome.SUCCEEDED, worker.runOne());
+            assertEquals(AiJobWorker.RunOutcome.SUCCEEDED,
+                    second.get(1, TimeUnit.SECONDS));
             assertEquals(2, provider.calls.get());
+            verify(attempts, times(2)).markProviderCallStarted(
+                    any(), eq("handoff-worker"), eq(NOW), any()
+            );
         } finally {
-            executor.allowNextTake.countDown();
+            executor.allowNextTask.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void queueStartTimeoutCancelsBeforeTaskRunAndNeverMarksOrCallsProvider()
+            throws Exception {
+        BlockingBeforeExecuteExecutor executor = new BlockingBeforeExecuteExecutor();
+        executor.prestartAllCoreThreads();
+        AiGenerationJobClaimRepository claims = oneClaim();
+        AiJobAttemptService attempts = mock(AiJobAttemptService.class);
+        CountingCoachingPort provider = new CountingCoachingPort();
+        AiJobWorker worker = worker(
+                claims, attempts, provider, executor, Duration.ofMillis(20)
+        );
+
+        try {
+            assertEquals(AiJobWorker.RunOutcome.FAILED_RETRYABLE, worker.runOne());
+            assertTrue(executor.beforeRun.await(1, TimeUnit.SECONDS));
+            executor.allowRun.countDown();
+            assertTrue(executor.afterRun.await(1, TimeUnit.SECONDS));
+        } finally {
+            executor.allowRun.countDown();
             executor.shutdownNow();
         }
 
+        assertEquals(0, provider.calls.get());
+        verify(attempts, never()).markProviderCallStarted(any(), any(), any(), any());
+        verifyRetryableBeforeProvider(attempts, claim(1L));
+    }
+
+    @Test
+    void saturatedQueueFailsAdmissionWithoutAuditOrProviderCall() throws Exception {
+        CountDownLatch release = new CountDownLatch(1);
+        ThreadPoolExecutor executor = boundedExecutor();
+        executor.execute(() -> await(release));
+        executor.execute(() -> await(release));
+        assertTrue(awaitQueueSize(executor, 1));
+        AiGenerationJobClaimRepository claims = oneClaim();
+        AiJobAttemptService attempts = mock(AiJobAttemptService.class);
+        CountingCoachingPort provider = new CountingCoachingPort();
+
+        try {
+            assertEquals(AiJobWorker.RunOutcome.FAILED_RETRYABLE,
+                    worker(claims, attempts, provider, executor, Duration.ofMillis(20))
+                            .runOne());
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals(0, provider.calls.get());
+        verify(attempts, never()).markProviderCallStarted(any(), any(), any(), any());
+        verifyRetryableBeforeProvider(attempts, claim(1L));
+    }
+
+    @Test
+    void shutdownExecutorFailsAdmissionWithoutAuditOrProviderCall() {
+        ThreadPoolExecutor executor = boundedExecutor();
+        executor.shutdownNow();
+        AiGenerationJobClaimRepository claims = oneClaim();
+        AiJobAttemptService attempts = mock(AiJobAttemptService.class);
+        CountingCoachingPort provider = new CountingCoachingPort();
+
+        assertEquals(AiJobWorker.RunOutcome.FAILED_RETRYABLE,
+                worker(claims, attempts, provider, executor, Duration.ofMillis(20))
+                        .runOne());
+
+        assertEquals(0, provider.calls.get());
+        verify(attempts, never()).markProviderCallStarted(any(), any(), any(), any());
+        verifyRetryableBeforeProvider(attempts, claim(1L));
+    }
+
+    @Test
+    void auditFailureInsideStartedTaskPreventsProviderCall() {
+        ThreadPoolExecutor executor = boundedExecutor();
+        AiGenerationJobClaimRepository claims = oneClaim();
+        AiJobAttemptService attempts = mock(AiJobAttemptService.class);
+        doThrow(new IllegalStateException("audit unavailable"))
+                .when(attempts).markProviderCallStarted(any(), any(), any(), any());
+        CountingCoachingPort provider = new CountingCoachingPort();
+
+        try {
+            assertEquals(AiJobWorker.RunOutcome.FAILED_RETRYABLE,
+                    worker(claims, attempts, provider, executor, Duration.ofSeconds(1))
+                            .runOne());
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertEquals(0, provider.calls.get());
+        verifyRetryableBeforeProvider(attempts, claim(1L));
+        verify(attempts, never()).completeFailure(any(), any(), any(), any());
+    }
+
+    private static AiGenerationJobClaimRepository oneClaim() {
+        AiGenerationJobClaimRepository claims = mock(AiGenerationJobClaimRepository.class);
+        when(claims.claimNextCoaching(eq("handoff-worker"), eq(NOW), any()))
+                .thenReturn(Optional.of(claim(1L)));
+        return claims;
+    }
+
+    private static AiJobAttemptService successfulAttempts() {
+        AiJobAttemptService attempts = mock(AiJobAttemptService.class);
+        when(attempts.completeCoachingSuccess(any(), eq("handoff-worker"), any(), eq(NOW)))
+                .thenReturn(AiJobState.SUCCEEDED);
+        return attempts;
+    }
+
+    private static AiJobWorker worker(
+            AiGenerationJobClaimRepository claims,
+            AiJobAttemptService attempts,
+            CountingCoachingPort provider,
+            ExecutorService executor,
+            Duration queueStartWait
+    ) {
+        return new AiJobWorker(
+                "handoff-worker", claims, attempts,
+                new AiJobRetryPolicy(List.of(Duration.ofSeconds(30))),
+                provider, Duration.ofSeconds(1), queueStartWait,
+                Duration.ofSeconds(10), AiJobWorker.ClaimScope.COACHING,
+                Clock.fixed(NOW, ZoneOffset.UTC), executor
+        );
+    }
+
+    private static void verifyRetryableBeforeProvider(
+            AiJobAttemptService attempts,
+            ClaimedJob claim
+    ) {
         ArgumentCaptor<AiJobRetryPolicy.Decision> decision =
                 ArgumentCaptor.forClass(AiJobRetryPolicy.Decision.class);
-        verify(attempts).completeFailure(
-                eq(rejected), eq("handoff-worker"), decision.capture(), eq(NOW)
+        verify(attempts).completeBeforeProviderCallFailure(
+                eq(claim), eq("handoff-worker"), decision.capture(), eq(NOW)
         );
-        assertEquals(AiJobState.FAILED_RETRYABLE, decision.getValue().state());
         assertEquals(AiJobErrorCode.INFRASTRUCTURE_TEMPORARY,
                 decision.getValue().errorCode());
+        assertEquals(AiJobState.FAILED_RETRYABLE, decision.getValue().state());
         assertEquals(NOW.plusSeconds(30), decision.getValue().nextAttemptAt());
-        verify(attempts, times(3)).markProviderCallStarted(any(), eq("handoff-worker"), eq(NOW), any());
+    }
+
+    private static ThreadPoolExecutor boundedExecutor() {
+        ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                1, 1, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<>(1), new ThreadPoolExecutor.AbortPolicy()
+        );
+        executor.prestartAllCoreThreads();
+        return executor;
+    }
+
+    private static boolean awaitQueueSize(ThreadPoolExecutor executor, int expected)
+            throws InterruptedException {
+        long deadline = System.nanoTime() + Duration.ofSeconds(1).toNanos();
+        while (System.nanoTime() < deadline && executor.getQueue().size() < expected) {
+            Thread.sleep(1L);
+        }
+        return executor.getQueue().size() >= expected;
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private static ClaimedJob claim(long id) {
@@ -106,43 +250,43 @@ class CoachingProviderExecutorHandoffTest {
         );
     }
 
-    private static final class ObservedSynchronousQueue
-            extends SynchronousQueue<Runnable> {
-        private final AtomicInteger takes = new AtomicInteger();
-
-        @Override
-        public Runnable take() throws InterruptedException {
-            takes.incrementAndGet();
-            return super.take();
-        }
-
-        boolean awaitTakeCount(int expected) throws InterruptedException {
-            long deadline = System.nanoTime() + Duration.ofSeconds(1).toNanos();
-            while (System.nanoTime() < deadline && takes.get() < expected) {
-                Thread.sleep(1L);
-            }
-            return takes.get() >= expected;
-        }
-    }
-
     private static final class BlockingAfterFirstCallExecutor extends ThreadPoolExecutor {
         private final AtomicBoolean first = new AtomicBoolean(true);
         private final CountDownLatch afterFirstCall = new CountDownLatch(1);
-        private final CountDownLatch allowNextTake = new CountDownLatch(1);
+        private final CountDownLatch allowNextTask = new CountDownLatch(1);
 
-        private BlockingAfterFirstCallExecutor(SynchronousQueue<Runnable> queue) {
-            super(1, 1, 0L, TimeUnit.MILLISECONDS, queue, new AbortPolicy());
+        private BlockingAfterFirstCallExecutor() {
+            super(1, 1, 0L, TimeUnit.MILLISECONDS,
+                    new ArrayBlockingQueue<>(1), new AbortPolicy());
         }
 
         @Override
         protected void afterExecute(Runnable runnable, Throwable failure) {
             if (!first.compareAndSet(true, false)) return;
             afterFirstCall.countDown();
-            try {
-                allowNextTake.await();
-            } catch (InterruptedException interrupted) {
-                Thread.currentThread().interrupt();
-            }
+            await(allowNextTask);
+        }
+    }
+
+    private static final class BlockingBeforeExecuteExecutor extends ThreadPoolExecutor {
+        private final CountDownLatch beforeRun = new CountDownLatch(1);
+        private final CountDownLatch allowRun = new CountDownLatch(1);
+        private final CountDownLatch afterRun = new CountDownLatch(1);
+
+        private BlockingBeforeExecuteExecutor() {
+            super(1, 1, 0L, TimeUnit.MILLISECONDS,
+                    new ArrayBlockingQueue<>(1), new AbortPolicy());
+        }
+
+        @Override
+        protected void beforeExecute(Thread thread, Runnable runnable) {
+            beforeRun.countDown();
+            await(allowRun);
+        }
+
+        @Override
+        protected void afterExecute(Runnable runnable, Throwable failure) {
+            afterRun.countDown();
         }
     }
 

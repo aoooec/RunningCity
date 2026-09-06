@@ -12,8 +12,8 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.SynchronousQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -44,6 +44,7 @@ class CoachingWorkerConfigurationTest {
         assertEquals(Duration.ofSeconds(5), properties.getProviderConnectTimeout());
         assertEquals(Duration.ofSeconds(90), properties.getProviderReadTimeout());
         assertEquals(Duration.ofSeconds(100), properties.getProviderAttemptDeadline());
+        assertEquals(Duration.ofSeconds(5), properties.getProviderQueueStartWait());
         assertEquals(Duration.ofSeconds(120), properties.getLeaseDuration());
         assertEquals(1, properties.getProviderConcurrency());
         assertEquals(32, properties.getMaxJobsPerDrain());
@@ -54,6 +55,14 @@ class CoachingWorkerConfigurationTest {
     void invalidTimeoutOrderFailsClosed() {
         CoachingWorkerProperties properties = new CoachingWorkerProperties();
         properties.setProviderReadTimeout(Duration.ofSeconds(5));
+
+        assertThrows(IllegalStateException.class, properties::validateWorker);
+    }
+
+    @Test
+    void queueStartAttemptAndResultMarginMustFitStrictlyInsideLease() {
+        CoachingWorkerProperties properties = new CoachingWorkerProperties();
+        properties.setLeaseDuration(Duration.ofSeconds(110));
 
         assertThrows(IllegalStateException.class, properties::validateWorker);
     }
@@ -107,7 +116,38 @@ class CoachingWorkerConfigurationTest {
                     assertThat(executor).isInstanceOf(ThreadPoolExecutor.class);
                     assertThat(((ThreadPoolExecutor) executor).getCorePoolSize()).isEqualTo(1);
                     assertThat(((ThreadPoolExecutor) executor).getQueue())
-                            .isInstanceOf(SynchronousQueue.class);
+                            .isInstanceOf(ArrayBlockingQueue.class)
+                            .hasSize(0);
+                    assertThat(((ThreadPoolExecutor) executor).getQueue()
+                            .remainingCapacity()).isEqualTo(1);
+                });
+    }
+
+    @Test
+    void configuredConcurrencyAlsoBoundsInMemoryQueueCapacity() {
+        ProviderTransport transport = call -> new ProviderTransportResult(
+                "{}".getBytes(StandardCharsets.UTF_8),
+                new ProviderResponseMetadata("fake", null, null, null, null, 1L)
+        );
+        runner.withPropertyValues(
+                        "runningcity.coaching.worker.enabled=true",
+                        "runningcity.coaching.worker.poll-interval=1h",
+                        "runningcity.coaching.worker.provider-concurrency=4"
+                )
+                .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
+                .withBean(
+                        AiGenerationJobClaimRepository.class,
+                        () -> mock(AiGenerationJobClaimRepository.class)
+                )
+                .withBean(ProviderTransport.class, () -> transport)
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    ThreadPoolExecutor executor = (ThreadPoolExecutor) context.getBean(
+                            "coachingProviderCallExecutor", ExecutorService.class
+                    );
+                    assertThat(executor.getCorePoolSize()).isEqualTo(4);
+                    assertThat(executor.getMaximumPoolSize()).isEqualTo(4);
+                    assertThat(executor.getQueue().remainingCapacity()).isEqualTo(4);
                 });
     }
 }
