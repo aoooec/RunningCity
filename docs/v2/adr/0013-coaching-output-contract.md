@@ -41,6 +41,12 @@ is validated independently against that input-specific set. There is no fixed
 maximum below the number of available references, and content need not cite
 every available reference.
 
+`evidence_refs` identifies the main evidence on which the report or proposal
+depends; it is not an exhaustive claim-by-claim citation list for every factual
+phrase. REPORT_ONLY has no proposal object or proposal evidence array, so only
+its report evidence is required. When a proposal exists, the report and
+proposal each require their own independently valid nonempty evidence array.
+
 The provider never emits a report-only reason. For a report-only input, the
 server retains the frozen envelope's stable `no_proposal_reason`; it does not
 accept a provider's substitute explanation as policy data.
