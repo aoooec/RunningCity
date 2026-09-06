@@ -111,8 +111,13 @@ class CoachingProviderExecutorHandoffTest {
     @Test
     void saturatedQueueFailsAdmissionWithoutAuditOrProviderCall() throws Exception {
         CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch running = new CountDownLatch(1);
         ThreadPoolExecutor executor = boundedExecutor();
-        executor.execute(() -> await(release));
+        executor.execute(() -> {
+            running.countDown();
+            await(release);
+        });
+        assertTrue(running.await(1, TimeUnit.SECONDS));
         executor.execute(() -> await(release));
         assertTrue(awaitQueueSize(executor, 1));
         AiGenerationJobClaimRepository claims = oneClaim();
