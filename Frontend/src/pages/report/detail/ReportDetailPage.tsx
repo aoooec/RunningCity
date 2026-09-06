@@ -115,7 +115,9 @@ export default function ReportDetailPage() {
         )}
       </div>}
 
-      {isCoachingExperience && <CoachingJourneyPanel sessionId={sessionId} />}
+      {isCoachingExperience && (
+        <CoachingJourneyPanel key={sessionId} sessionId={sessionId} />
+      )}
 
       <div className="mt-4">
         <div className="mb-2 text-base font-semibold">획득 보상</div>
