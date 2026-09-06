@@ -1,5 +1,10 @@
 # PD-187 worker dispatch evidence
 
+> Historical implementation snapshot: provider concurrency was 1 when this
+> evidence was captured. The later approved default of 2 is recorded in
+> `docs/v2/pd-187-provider-concurrency-default-2-evidence.md`; all other
+> dispatch and recovery conclusions below remain in force.
+
 ## Scope and safety boundary
 
 The implementation starts from clean base `dc39ce2` on

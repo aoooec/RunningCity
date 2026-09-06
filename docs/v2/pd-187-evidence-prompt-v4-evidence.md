@@ -1,5 +1,12 @@
 # PD-187 input-available evidence prompt V4
 
+> Subsequent decisions: 1A defines `evidence_refs` as primary supporting
+> evidence rather than an exhaustive claim-by-claim citation list, and the
+> production/default provider concurrency is now 2. The normative contract and
+> current regression evidence are recorded in
+> `docs/v2/adr/0013-coaching-output-contract.md` and
+> `docs/v2/pd-187-provider-concurrency-default-2-evidence.md` respectively.
+
 ## Outcome
 
 Starting from clean HEAD `cbae6aac2725985de81e93eacccbfcbaf487286b`,

@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "dataset": "PD187-PROVIDER-CONCURRENCY-DEFAULT-2",
+  "exact_base": "21f86f1",
+  "production_setting_changed": true,
+  "production_provider_concurrency": 2,
+  "environment_override": "RUNNINGCITY_COACHING_WORKER_PROVIDER_CONCURRENCY",
+  "verified_override_value": 4,
+  "bounded_admission": {
+    "provider_threads_equal_configured_concurrency": true,
+    "dispatcher_workers_equal_configured_concurrency": true,
+    "queue_type": "ArrayBlockingQueue",
+    "queue_capacity_equal_configured_concurrency": true,
+    "queue_start_wait_seconds": 5,
+    "provider_attempt_deadline_seconds": 100,
+    "lease_seconds": 120,
+    "provider_concurrency_min": 1,
+    "provider_concurrency_max": 16,
+    "max_jobs_per_drain": 32,
+    "max_drain_seconds": 5
+  },
+  "retry": {
+    "max_attempts": 3,
+    "backoff_seconds": [30, 120],
+    "database_backed": true,
+    "duplicate_result_guard_preserved": true
+  },
+  "evidence_semantics": {
+    "decision": "1A_PRIMARY_SUPPORT_NOT_EXHAUSTIVE",
+    "availability_requires_selection": false,
+    "selected_refs_must_be_nonempty_unique_available_subset": true,
+    "report_and_proposal_arrays_validated_independently": true
+  },
+  "synthetic_dispatch_regression": {
+    "external_api_calls": 0,
+    "fake_provider_delay_ms": 25,
+    "default_concurrency_2": {
+      "jobs": 60,
+      "completed": 60,
+      "elapsed_ms": 983
+    },
+    "configured_concurrency_4": {
+      "jobs": 60,
+      "completed": 60,
+      "elapsed_ms": 494
+    },
+    "default_three_job_sentinel_elapsed_ms": 63
+  },
+  "validation": {
+    "full_backend_discovered": 339,
+    "full_backend_executed": 229,
+    "full_backend_conditional_skips": 110,
+    "full_backend_failures": 0,
+    "full_backend_errors": 0,
+    "database_contract_executed": 103,
+    "database_contract_failures": 0,
+    "database_contract_errors": 0
+  },
+  "commits": {
+    "default_and_wiring_tests": "21cf696",
+    "evidence_semantics_1a": "b1a3240",
+    "single_worker_fixture_isolation": "75d9fcf"
+  },
+  "actual_openai_calls": 0,
+  "raw_prompt_retained": false,
+  "raw_response_retained": false,
+  "provider_envelope_retained": false,
+  "credential_retained": false,
+  "personal_data_retained": false
+}

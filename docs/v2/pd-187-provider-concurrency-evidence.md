@@ -1,5 +1,11 @@
 # PD-187 bounded provider concurrency evidence
 
+> Historical decision snapshot: the later approved default-2 decision and its
+> regression evidence are recorded in
+> `docs/v2/pd-187-provider-concurrency-default-2-evidence.md`. Measurements
+> below remain historical evidence; statements that production remains at 1
+> are superseded.
+
 ## Outcome
 
 PD-187 implements the approved bounded-admission design while keeping the

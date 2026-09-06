@@ -1,5 +1,11 @@
 # PD-187 pool contention and provider handoff evidence
 
+> Historical load snapshot: these measurements used provider concurrency 1.
+> The later approved production/default value of 2 and its bounded-admission
+> regression evidence are recorded in
+> `docs/v2/pd-187-provider-concurrency-default-2-evidence.md`. This notice does
+> not reinterpret the measurements below.
+
 ## Assumptions and safety boundary
 
 This evidence is a planning diagnostic for a small release, not a production
