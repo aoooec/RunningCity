@@ -13,7 +13,10 @@ import org.junit.jupiter.api.Test;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HexFormat;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.Map;
@@ -46,9 +49,11 @@ class ProviderGatewayContractTest {
 
         for (JsonNode expected : fixture.path("schemas")) {
             String resource = expected.path("resource").asText();
-            JsonNode schema = mapper.readTree(Path.of(
+            byte[] schemaBytes = Files.readAllBytes(Path.of(
                     "src", "main", "resources", resource.substring(1)
-            ).toFile());
+            ));
+            JsonNode schema = mapper.readTree(schemaBytes);
+            assertEquals(expected.path("sha256").asText(), sha256(schemaBytes));
             assertEquals("object", schema.path("type").asText());
             assertEquals(expectedFields(expected.path("root_required")),
                     expectedFields(schema.path("required")));
@@ -272,6 +277,16 @@ class ProviderGatewayContractTest {
         Set<String> result = new HashSet<>();
         fields.forEach(field -> result.add(field.asText()));
         return result;
+    }
+
+    private String sha256(byte[] value) {
+        try {
+            return HexFormat.of().formatHex(
+                    MessageDigest.getInstance("SHA-256").digest(value)
+            );
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable", impossible);
+        }
     }
 
     private RunCoachingInputV1 proposalInput() {

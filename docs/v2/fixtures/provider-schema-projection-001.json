@@ -5,6 +5,7 @@
       "branch": "PROPOSAL",
       "name": "run_coaching_proposal_v1",
       "resource": "/provider/run-coaching-proposal-001.schema.json",
+      "sha256": "6a77c6f5e61fd2b84c4b9076260cfc13b5fba7b2c4731e95a92aa3d98f31ecb6",
       "root_required": [
         "output_kind",
         "schema_version",
@@ -17,6 +18,7 @@
       "branch": "REPORT_ONLY",
       "name": "run_coaching_report_only_v1",
       "resource": "/provider/run-coaching-report-only-001.schema.json",
+      "sha256": "f247a3a86a7445962e20897765ba58b14ee4fee9a43d67dd9ad0fec8d9c43631",
       "root_required": [
         "output_kind",
         "schema_version",

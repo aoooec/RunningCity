@@ -9,6 +9,7 @@ import java.time.Instant;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class CoachingProviderRequestProjectorTest {
@@ -27,6 +28,8 @@ class CoachingProviderRequestProjectorTest {
         assertTrue(request.contains("\"metres\":5000"));
         assertTrue(request.contains("\"prior_anchor_metres\":4800"));
         assertTrue(request.contains("\"PRIOR_DISTANCE_ANCHOR\""));
+        assertEquals("RUN_COACHING_PROMPT_V1", first.promptVersion());
+        assertFalse(request.contains("include at least 1 and at most 3 values"));
         assertForbiddenAbsent(request);
     }
 
@@ -65,11 +68,42 @@ class CoachingProviderRequestProjectorTest {
         CoachingProviderRequestV1 projected = projector.project(schemaTwo);
         String request = new String(projected.utf8(), StandardCharsets.UTF_8);
         assertEquals("2", projected.schemaVersion());
-        assertEquals("RUN_COACHING_PROMPT_V2", projected.promptVersion());
+        assertEquals("RUN_COACHING_PROMPT_V3", projected.promptVersion());
         assertTrue(request.contains("\"prior_evaluation\":{"));
         assertTrue(request.contains("\"outcome\":\"MET\""));
         assertTrue(request.contains("\"target_metres\":5000"));
         assertTrue(request.contains("PRIOR_MISSION_EVALUATION"));
+        assertTrue(request.contains("including report.evidence_refs and proposal.evidence_refs"));
+        assertTrue(request.contains("select only values actually present in available_evidence_refs"));
+        assertTrue(request.contains("include at least 1 and at most 3 values"));
+        assertTrue(request.contains("do not repeat a value within that array"));
+        assertTrue(request.contains("global schema enum"));
+        assertTrue(request.contains("Validate report.evidence_refs and proposal.evidence_refs independently"));
+        assertNotEquals(projector.project(legacy).sha256(), projected.sha256());
+        assertForbiddenAbsent(request);
+    }
+
+    @Test
+    void schemaTwoPromptProjectsOnlyTheDynamicEvidenceAllowlist() {
+        RunCoachingInputV1 legacy = input(false);
+        RunCoachingInputV1 schemaTwo = new RunCoachingInputV1(
+                RunCoachingInputV1.SCHEMA_VERSION,
+                legacy.ownerUserId(), legacy.sourceSessionId(), legacy.sourceSetId(),
+                legacy.runStartedAt(), legacy.sourceFinishSchemaVersion(),
+                legacy.sourceFinishSha256(), legacy.distanceSnapshotId(),
+                legacy.distanceSnapshotContractVersion(), legacy.distanceStatus(),
+                legacy.distanceReason(), legacy.distanceMetres(),
+                legacy.readinessContractVersion(), legacy.reflection(), legacy.anchor(),
+                legacy.envelope(), RunCoachingInputV1.PriorEvaluation.notApplicable()
+        );
+
+        CoachingProviderRequestV1 projected = projector.project(schemaTwo);
+        String request = new String(projected.utf8(), StandardCharsets.UTF_8);
+
+        assertEquals("RUN_COACHING_PROMPT_V3", projected.promptVersion());
+        assertTrue(request.contains("\"available_evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\",\"TERMINAL_REFLECTION\"]"));
+        assertFalse(request.contains("PRIOR_DISTANCE_ANCHOR"));
+        assertFalse(request.contains("PRIOR_MISSION_EVALUATION"));
         assertForbiddenAbsent(request);
     }
 

@@ -982,14 +982,16 @@ class CoachingInputDatabaseTest {
     void workerConnectsFrozenInputToOneAuditedStructuredCoachingResult() {
         try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             long owner = fixture.user();
-            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            SourceSet source = fixture.currentWithPriorEvaluation(
+                    owner, 5_000L, true
+            );
             CoachingGenerationJobCreationService creation = fixture.creation(2);
             TransactionTemplate transaction = new TransactionTemplate(fixture.context.getBean(PlatformTransactionManager.class));
             transaction.executeWithoutResult(status -> creation.createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
             String[] outbound = new String[1];
             var transport = (com.runningcity.report.provider.gateway.ProviderTransport) call -> {
                 outbound[0] = call.prompt();
-                String body = "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"요약\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{\"metric\":\"DISTANCE\",\"operator\":\"GTE\",\"unit\":\"METRES\",\"target_metres\":5000,\"reason\":\"범위 내 목표\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\",\"PRIOR_DISTANCE_ANCHOR\"]}}";
+                String body = "{\"output_kind\":\"RUN_COACHING_RESULT\",\"schema_version\":1,\"result_kind\":\"PROPOSAL\",\"report\":{\"text\":\"요약\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{\"metric\":\"DISTANCE\",\"operator\":\"GTE\",\"unit\":\"METRES\",\"target_metres\":5000,\"reason\":\"범위 내 목표\",\"evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\",\"PRIOR_MISSION_EVALUATION\"]}}";
                 return new ProviderTransportResult(body.getBytes(java.nio.charset.StandardCharsets.UTF_8),
                         new ProviderResponseMetadata("fake", null, 1L, 2L, 3L, 4L));
             };
@@ -1009,6 +1011,18 @@ class CoachingInputDatabaseTest {
             String storedHash = fixture.jdbc.sql("SELECT provider_request_sha256 FROM ai_generation_attempt WHERE job_id=(SELECT job_id FROM ai_generation_job WHERE session_id=:session)")
                     .param("session", source.currentSessionId()).query(String.class).single();
             assertEquals(sha256(outbound[0]), storedHash);
+            assertEquals("RUN_COACHING_PROMPT_V3", fixture.scalarString("""
+                    SELECT provider_prompt_version FROM ai_generation_attempt
+                    WHERE job_id=(SELECT job_id FROM ai_generation_job
+                                  WHERE session_id=:session)
+                    """, source.currentSessionId()));
+            assertTrue(outbound[0].contains(
+                    "select only values actually present in available_evidence_refs"
+            ));
+            assertTrue(outbound[0].contains("include at least 1 and at most 3 values"));
+            assertTrue(outbound[0].contains(
+                    "Validate report.evidence_refs and proposal.evidence_refs independently"
+            ));
             assertEquals(1, fixture.jdbc.sql("""
                     SELECT provider_call_count FROM ai_generation_attempt
                     WHERE job_id=(SELECT job_id FROM ai_generation_job
@@ -1073,7 +1087,9 @@ class CoachingInputDatabaseTest {
         try (Fixture fixture = fixture();
              ExecutorService executor = Executors.newSingleThreadExecutor()) {
             long owner = fixture.user();
-            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            SourceSet source = fixture.currentWithPriorEvaluation(
+                    owner, 5_000L, false
+            );
             CoachingGenerationJobCreationService creation = fixture.creation(2);
             new TransactionTemplate(
                     fixture.context.getBean(PlatformTransactionManager.class)
@@ -1084,9 +1100,9 @@ class CoachingInputDatabaseTest {
                 String body = "{\"output_kind\":\"RUN_COACHING_RESULT\"," +
                         "\"schema_version\":1,\"result_kind\":\"PROPOSAL\"," +
                         "\"report\":{\"text\":\"synthetic\",\"evidence_refs\":" +
-                        "[\"CURRENT_DISTANCE_OUTCOME\"]},\"proposal\":{" +
+                        "[\"PRIOR_DISTANCE_ANCHOR\"]},\"proposal\":{" +
                         "\"metric\":\"DISTANCE\",\"operator\":\"GTE\"," +
-                        "\"unit\":\"METRES\",\"target_metres\":6000," +
+                        "\"unit\":\"METRES\",\"target_metres\":5000," +
                         "\"reason\":\"synthetic\",\"evidence_refs\":" +
                         "[\"CURRENT_DISTANCE_OUTCOME\"]}}";
                 return new ProviderTransportResult(
@@ -1116,17 +1132,46 @@ class CoachingInputDatabaseTest {
                     properties, Clock.systemUTC(), executor
             );
 
-            assertEquals(AiJobWorker.RunOutcome.FAILED_FINAL, worker.runOne());
+            ch.qos.logback.classic.Logger workerLogger =
+                    (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+                            AiJobWorker.class
+                    );
+            ch.qos.logback.core.read.ListAppender<
+                    ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                    new ch.qos.logback.core.read.ListAppender<>();
+            appender.start();
+            workerLogger.addAppender(appender);
+            AiJobWorker.RunOutcome outcome;
+            try {
+                outcome = worker.runOne();
+            } finally {
+                workerLogger.detachAppender(appender);
+                appender.stop();
+            }
+
+            assertEquals(AiJobWorker.RunOutcome.FAILED_FINAL, outcome);
             assertEquals("VALIDATION_DOMAIN", fixture.scalarString("""
                     SELECT last_error_code FROM ai_generation_job
                     WHERE session_id=:session
                     """, source.currentSessionId()));
-            assertEquals("TARGET_RANGE", fixture.scalarString("""
+            assertEquals("OUTPUT_EVIDENCE", fixture.scalarString("""
                     SELECT attempt.provider_validation_detail_code
                     FROM ai_generation_attempt attempt
                     JOIN ai_generation_job job ON job.job_id=attempt.job_id
                     WHERE job.session_id=:session
                     """, source.currentSessionId()));
+            assertEquals("RUN_COACHING_PROMPT_V3", fixture.scalarString("""
+                    SELECT attempt.provider_prompt_version
+                    FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session
+                    """, source.currentSessionId()));
+            assertTrue(appender.list.stream().anyMatch(event ->
+                    event.getLevel() == ch.qos.logback.classic.Level.WARN
+                            && event.getFormattedMessage().contains(
+                            "validationDetailCode=OUTPUT_EVIDENCE"
+                    )
+            ));
             assertEquals(0L, fixture.jdbc.sql("""
                     SELECT count(*) FROM run_coaching_generation_result result
                     JOIN ai_generation_job job ON job.input_id=result.input_id
@@ -1453,6 +1498,30 @@ class CoachingInputDatabaseTest {
             return sourceSet(owner, Instant.now().truncatedTo(ChronoUnit.MICROS), currentMetres, null);
         }
 
+        private SourceSet currentWithPriorEvaluation(
+                long owner,
+                long currentMetres,
+                boolean anchorAvailable
+        ) {
+            Instant seedStart = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            SourceSet seed = sourceSet(owner, seedStart, 4_800L, null);
+            long seedInput = freezer.freezeIfReady(seed.sourceSetId()).orElseThrow();
+            long mission = activeMission(owner, seed.currentSessionId(), seedInput, 5_000L);
+            Run current = boundRun(
+                    owner, currentMetres, mission,
+                    seedStart.plus(anchorAvailable ? 1 : 60, ChronoUnit.DAYS)
+            );
+            context.getBean(MissionEvaluationService.class)
+                    .evaluate(current.sessionId()).orElseThrow();
+            CoachingReadinessSourceSet sourceSet = activator.activateIfReady(
+                    current.sessionId()
+            ).orElseThrow();
+            return new SourceSet(
+                    sourceSet.sourceSetId(), current.sessionId(), current.snapshotId(),
+                    anchorAvailable ? seed.currentSnapshotId() : null
+            );
+        }
+
         private SourceSet legacyCurrent(long owner, long currentMetres) {
             Instant start = Instant.now().truncatedTo(ChronoUnit.MICROS);
             Run current = run(owner, start, currentMetres, true, false);
@@ -1540,7 +1609,18 @@ class CoachingInputDatabaseTest {
         }
 
         private Run boundRun(long owner, long metres, long missionId) {
-            Instant start = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            return boundRun(
+                    owner, metres, missionId,
+                    Instant.now().truncatedTo(ChronoUnit.MICROS)
+            );
+        }
+
+        private Run boundRun(
+                long owner,
+                long metres,
+                long missionId,
+                Instant start
+        ) {
             Instant terminalAt = start.plusSeconds(1_801);
             long session = jdbc.sql("""
                     INSERT INTO run_session (

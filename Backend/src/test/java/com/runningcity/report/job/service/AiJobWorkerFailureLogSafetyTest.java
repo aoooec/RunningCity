@@ -52,7 +52,7 @@ class AiJobWorkerFailureLogSafetyTest {
                 AiModelFailure.Kind.PERMANENT,
                 AiJobErrorCode.VALIDATION_DOMAIN,
                 AiJobFailurePhase.DOMAIN,
-                ProviderValidationDetailCode.TARGET_RANGE,
+                ProviderValidationDetailCode.OUTPUT_EVIDENCE,
                 false
         ));
 
@@ -69,7 +69,7 @@ class AiJobWorkerFailureLogSafetyTest {
                     "event=ai_job_attempt_failed jobId=11 attemptId=12 "
                             + "attemptNo=1 maxAttempts=1 "
                             + "coarseFailureCode=VALIDATION_DOMAIN "
-                            + "validationDetailCode=TARGET_RANGE phase=DOMAIN "
+                            + "validationDetailCode=OUTPUT_EVIDENCE phase=DOMAIN "
                             + "retryable=false nextState=FAILED_FINAL "
                             + "providerCallStarted=true",
                     event.getFormattedMessage()
@@ -79,7 +79,7 @@ class AiJobWorkerFailureLogSafetyTest {
         assertNoSensitiveText(capture.events());
         verify(attempts).completeFailure(
                 eq(claim), eq("safe-worker"), any(), eq(NOW),
-                eq(ProviderValidationDetailCode.TARGET_RANGE)
+                eq(ProviderValidationDetailCode.OUTPUT_EVIDENCE)
         );
     }
 
