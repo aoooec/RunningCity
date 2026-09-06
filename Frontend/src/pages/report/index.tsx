@@ -5,6 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { useAuthStore } from "@/features/auth/model/useAuthStore";
 import { FullPageLoader } from "@/shared/ui/Loader";
 import { apiGet } from "@/shared/api";
+import { presentDistanceKm, presentMeasuredText } from "./monthlyPresentation";
 
 interface CalendarDay {
   day: number;
@@ -14,9 +15,9 @@ interface CalendarDay {
 interface RecordItem {
   sessionId: number;
   date: string;
-  distanceKm: number;
-  avgPace: string;
-  runningTime: string;
+  distanceKm: number | null;
+  avgPace: string | null;
+  runningTime: string | null;
   runningType: string;
   startTime: string;
   completionClassification: "RUN_COMPLETED" | "COACHING_MISSION_COMPLETED";
@@ -26,9 +27,9 @@ interface MonthlyResponse {
   year: number;
   month: number;
   monthSummary: {
-    totalDistanceKm: number;
+    totalDistanceKm: number | null;
     totalRuns: number;
-    avgPace: string;
+    avgPace: string | null;
   };
   calendarDays: CalendarDay[];
   records: RecordItem[];
@@ -176,13 +177,13 @@ const formatTimeHHMM = (isoString: string) => {
           <div className="border-custom-gray bg-section-bg rounded-xl border p-4">
             <div className="text-label text-custom-gray mb-2 text-center">총 거리</div>
             <div className="text-subtitle text-primary text-center !text-[18px]">
-              {Number(monthSummary.totalDistanceKm.toFixed(1))}km
+              {presentDistanceKm(monthSummary.totalDistanceKm, 1)}
             </div>
           </div>
           <div className="border-custom-gray bg-section-bg rounded-xl border p-4">
             <div className="text-label text-custom-gray mb-2 text-center">평균 페이스</div>
             <div className="text-subtitle text-primary text-center !text-[18px]">
-              {monthSummary.avgPace}
+              {presentMeasuredText(monthSummary.avgPace)}
             </div>
           </div>
           <div className="border-custom-gray bg-section-bg rounded-xl border p-4">
@@ -243,16 +244,20 @@ const formatTimeHHMM = (isoString: string) => {
                         <div className="flex flex-col">
                           <div className="text-label text-custom-gray/70">거리</div>
                           <div className="text-content-bold text-custom-white">
-                            {Number(r.distanceKm.toFixed(2))}km
+                            {presentDistanceKm(r.distanceKm, 2)}
                           </div>
                         </div>
                         <div className="flex flex-col">
                           <div className="text-label text-custom-gray/70">평균 페이스</div>
-                          <div className="text-content-bold text-custom-white">{r.avgPace}</div>
+                          <div className="text-content-bold text-custom-white">
+                            {presentMeasuredText(r.avgPace)}
+                          </div>
                         </div>
                         <div className="flex flex-col">
                           <div className="text-label text-custom-gray/70">시간</div>
-                          <div className="text-content-bold text-custom-white">{r.runningTime}</div>
+                          <div className="text-content-bold text-custom-white">
+                            {presentMeasuredText(r.runningTime)}
+                          </div>
                         </div>
                       </div>
                     </div>

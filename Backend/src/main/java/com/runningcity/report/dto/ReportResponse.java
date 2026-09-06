@@ -10,7 +10,7 @@ public record ReportResponse(
         List<RunningRecordDto> records
 ) {
     public record MonthSummary(
-            double totalDistanceKm,
+            Double totalDistanceKm,
             int totalRuns,
             String avgPace
     ) {}
@@ -23,7 +23,7 @@ public record ReportResponse(
     public record RunningRecordDto(
             Long sessionId,
             String date,
-            double distanceKm,
+            Double distanceKm,
             String avgPace,
             String runningTime,
             String runningType,

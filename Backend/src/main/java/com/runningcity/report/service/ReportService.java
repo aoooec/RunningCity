@@ -55,21 +55,26 @@ public class ReportService {
         }
 
         // summary
-        double totalDistanceKm = sessions.stream()
-                .mapToDouble(rs -> rs.getTotalDistance() != null ? rs.getTotalDistance() / 1000.0 : 0.0)
-                .sum();
+        List<Double> measuredDistancesKm = sessions.stream()
+                .map(RunSession::getTotalDistance)
+                .filter(Objects::nonNull)
+                .map(meters -> meters / 1000.0)
+                .toList();
+        Double totalDistanceKm = measuredDistancesKm.isEmpty()
+                ? null
+                : round1(measuredDistancesKm.stream().mapToDouble(Double::doubleValue).sum());
         int totalRuns = sessions.size();
-        int avgPaceSec = 0;
-        if (totalRuns > 0) {
-            avgPaceSec = (int) sessions.stream()
-                    .mapToInt(rs -> rs.getAvgPace() != null ? rs.getAvgPace() : 0)
-                    .average()
-                    .orElse(0);
-        }
+        OptionalDouble measuredAveragePace = sessions.stream()
+                .map(RunSession::getAvgPace)
+                .filter(Objects::nonNull)
+                .mapToInt(Integer::intValue)
+                .average();
         ReportResponse.MonthSummary summary = new ReportResponse.MonthSummary(
-                round1(totalDistanceKm),
+                totalDistanceKm,
                 totalRuns,
-                toPaceString(avgPaceSec)
+                measuredAveragePace.isPresent()
+                        ? toPaceString((int) measuredAveragePace.getAsDouble())
+                        : null
         );
 
         Set<Long> coachingCompletedSessionIds = coachingProjectionRepository
@@ -83,7 +88,7 @@ public class ReportService {
                 .map(rs -> new ReportResponse.RunningRecordDto(
                         rs.getSessionId(),
                         rs.getStartTime().atZone(KST).toLocalDate().toString(),
-                        rs.getTotalDistance() != null ? rs.getTotalDistance() / 1000.0 : 0.0,
+                        rs.getTotalDistance() != null ? rs.getTotalDistance() / 1000.0 : null,
                         toPaceString(rs.getAvgPace()),
                         toTimeString(rs.getDuration()),
                         rs.getType(),
@@ -110,14 +115,14 @@ public class ReportService {
     }
 
     private static String toPaceString(Integer sec) {
-        if (sec == null || sec == 0) return "0'00";
+        if (sec == null) return null;
         int m = sec / 60;
         int s = sec % 60;
         return String.format("%d'%02d", m, s);
     }
 
     private static String toTimeString(Integer sec) {
-        if (sec == null) return "00:00:00";
+        if (sec == null) return null;
         int h = sec / 3600;
         int m = (sec % 3600) / 60;
         int s = sec % 60;
