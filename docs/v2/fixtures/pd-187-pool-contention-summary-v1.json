@@ -1,0 +1,101 @@
+{
+  "schema_version": 1,
+  "dataset": "PD187-DB-POOL-CONTENTION-SUMMARY-V1",
+  "classification": "SMALL_RELEASE_PLANNING_DIAGNOSTIC",
+  "safety": {
+    "isolated_postgresql": true,
+    "synthetic_data_only": true,
+    "fake_provider_delay_millis": 25,
+    "external_api_calls": 0,
+    "production_traffic": false
+  },
+  "planning_model": {
+    "dau_range": [100, 300],
+    "concurrent_runners_target": 100,
+    "normal_near_finish_range": [10, 25],
+    "spike_finish_range": [50, 100],
+    "limit_probe": 200,
+    "note": "Concurrent runners are not assumed to finish simultaneously."
+  },
+  "request_shapes": {
+    "small_gps_points": 0,
+    "small_concurrency_stages": [5, 10, 20, 40],
+    "realistic_gps_points": 900,
+    "realistic_interval_seconds": 3,
+    "representative_run_minutes": 45,
+    "realistic_concurrency_stages": [10, 25, 50, 100],
+    "conditional_limit_stage": 200
+  },
+  "effective_hikari": {
+    "maximum_pool_size": 10,
+    "minimum_idle": 10,
+    "connection_timeout_millis": 30000,
+    "idle_timeout_millis": 600000,
+    "max_lifetime_millis": 1800000
+  },
+  "successful_runs": [
+    {
+      "label": "C",
+      "commit": "74dbb93164828f50484d2e5bbaf0c7d3b1d40553",
+      "realistic_900_gps": [
+        {"concurrency":10,"baseline_finish_p95_ms":839,"worker_finish_p95_ms":1063,"baseline_acquire_p95_us":0,"worker_acquire_p95_us":4000,"baseline_peak_pending":0,"worker_peak_pending":1,"worker_slowdown_ratio":1.2669845054},
+        {"concurrency":25,"baseline_finish_p95_ms":1530,"worker_finish_p95_ms":1699,"baseline_acquire_p95_us":752000,"worker_acquire_p95_us":824000,"baseline_peak_pending":15,"worker_peak_pending":16,"worker_slowdown_ratio":1.1104575163},
+        {"concurrency":50,"baseline_finish_p95_ms":2659,"worker_finish_p95_ms":3138,"baseline_acquire_p95_us":1886000,"worker_acquire_p95_us":2362000,"baseline_peak_pending":40,"worker_peak_pending":41,"worker_slowdown_ratio":1.1801429109},
+        {"concurrency":100,"baseline_finish_p95_ms":5491,"worker_finish_p95_ms":5737,"baseline_acquire_p95_us":4804000,"worker_acquire_p95_us":4740000,"baseline_peak_pending":89,"worker_peak_pending":91,"worker_slowdown_ratio":1.0448005828},
+        {"concurrency":200,"baseline_finish_p95_ms":11113,"worker_finish_p95_ms":12871,"baseline_acquire_p95_us":10318000,"worker_acquire_p95_us":11782000,"baseline_peak_pending":188,"worker_peak_pending":191,"worker_slowdown_ratio":1.1581931072}
+      ],
+      "worker": {"stage_backlog":60,"stages":9,"jobs_started":540,"jobs_succeeded":540,"failed_final":0,"retryable_attempts":0,"actual_provider_calls":540,"aggregate_elapsed_ms":42142,"throughput_jobs_per_second":12.8138199421},
+      "finish_errors": 0,
+      "connection_timeouts": 0,
+      "deadlocks": 0
+    },
+    {
+      "label": "D",
+      "commit": "a0e43d407b5b79d2932a511bb3898e3c82820546",
+      "artifact_sha256": "f1df6777eddba950ccb8636c3f0f8d8974bae87f7dd17877a0de3456601efca8",
+      "small_payload": [
+        {"concurrency":5,"baseline_finish_p95_ms":1106,"worker_finish_p95_ms":1217,"baseline_acquire_p95_us":17000,"worker_acquire_p95_us":6000,"baseline_peak_pending":0,"worker_peak_pending":0},
+        {"concurrency":10,"baseline_finish_p95_ms":978,"worker_finish_p95_ms":1115,"baseline_acquire_p95_us":19000,"worker_acquire_p95_us":11000,"baseline_peak_pending":0,"worker_peak_pending":1},
+        {"concurrency":20,"baseline_finish_p95_ms":149,"worker_finish_p95_ms":191,"baseline_acquire_p95_us":48000,"worker_acquire_p95_us":81000,"baseline_peak_pending":10,"worker_peak_pending":11},
+        {"concurrency":40,"baseline_finish_p95_ms":201,"worker_finish_p95_ms":167,"baseline_acquire_p95_us":138000,"worker_acquire_p95_us":127000,"baseline_peak_pending":30,"worker_peak_pending":31}
+      ],
+      "realistic_900_gps": [
+        {"concurrency":10,"baseline_finish_ms":{"p50":616,"p95":939,"p99":939,"max":939},"worker_finish_ms":{"p50":424,"p95":726,"p99":726,"max":726},"baseline_acquire_us":{"p50":0,"p95":0,"p99":0,"max":0},"worker_acquire_us":{"p50":0,"p95":6000,"p99":78000,"max":78000},"baseline_peak_pending":0,"worker_peak_pending":1,"worker_slowdown_ratio":0.7731629393},
+        {"concurrency":25,"baseline_finish_ms":{"p50":944,"p95":1973,"p99":2048,"max":2048},"worker_finish_ms":{"p50":840,"p95":2274,"p99":2337,"max":2337},"baseline_acquire_us":{"p50":158000,"p95":811000,"p99":1140000,"max":1140000},"worker_acquire_us":{"p50":0,"p95":759000,"p99":1639000,"max":1639000},"baseline_peak_pending":15,"worker_peak_pending":16,"worker_slowdown_ratio":1.1525595540},
+        {"concurrency":50,"baseline_finish_ms":{"p50":1849,"p95":3395,"p99":3551,"max":3551},"worker_finish_ms":{"p50":2455,"p95":4194,"p99":4296,"max":4296},"baseline_acquire_us":{"p50":1180000,"p95":2340000,"p99":2672000,"max":2672000},"worker_acquire_us":{"p50":3000,"p95":3431000,"p99":3644000,"max":3644000},"baseline_peak_pending":40,"worker_peak_pending":41,"worker_slowdown_ratio":1.2353460972},
+        {"concurrency":100,"baseline_finish_ms":{"p50":5809,"p95":8755,"p99":9134,"max":9181},"worker_finish_ms":{"p50":3372,"p95":7219,"p99":7440,"max":7573},"baseline_acquire_us":{"p50":3255000,"p95":7051000,"p99":7278000,"max":7357000},"worker_acquire_us":{"p50":1072000,"p95":6161000,"p99":6528000,"max":6580000},"baseline_peak_pending":90,"worker_peak_pending":91,"worker_slowdown_ratio":0.8245573958},
+        {"concurrency":200,"baseline_finish_ms":{"p50":6869,"p95":12643,"p99":12975,"max":13307},"worker_finish_ms":{"p50":8984,"p95":14727,"p99":15145,"max":15175},"baseline_acquire_us":{"p50":5988000,"p95":11167000,"p99":11597000,"max":11699000},"worker_acquire_us":{"p50":7108000,"p95":13259000,"p99":14057000,"max":14169000},"baseline_peak_pending":187,"worker_peak_pending":190,"worker_slowdown_ratio":1.1648342957}
+      ],
+      "worker": {"stage_backlog":60,"stages":9,"jobs_started":540,"jobs_succeeded":540,"failed_final":0,"retryable_attempts":0,"actual_provider_calls":540,"aggregate_elapsed_ms":47070,"throughput_jobs_per_second":11.4722753346},
+      "finish_errors": 0,
+      "connection_timeouts": 0,
+      "deadlocks": 0
+    }
+  ],
+  "excluded_failed_run": {
+    "label": "B",
+    "included_in_latency_aggregation": false,
+    "observation": "The first worker-backed batch did not reach a terminal state for any of 60 jobs within 30 seconds and emitted WORKER_INVOCATION_FAILED.",
+    "diagnostic_limit": "The sanitized stress log did not preserve the throwable, so it does not by itself identify the exception."
+  },
+  "deterministic_handoff_diagnosis": {
+    "executor": "prestarted fixed-size ThreadPoolExecutor with SynchronousQueue and AbortPolicy",
+    "reproduction": "Block the sole provider thread after the first Future completes but before its next queue take, then submit the next claimed job.",
+    "actual_provider_calls": 0,
+    "provider_call_count_audit_increment": 1,
+    "job_state": "FAILED_RETRYABLE",
+    "attempt_outcome": "FAILED_RETRYABLE",
+    "error_code": "INFRASTRUCTURE_TEMPORARY",
+    "next_attempt_delay_seconds": 30,
+    "dispatcher_behavior": "A future-due retry is not hot-looped; it waits for the recovery wake.",
+    "excluded_for_this_cause": ["database claim failure", "lease expiry", "provider response failure"]
+  },
+  "interpretation": {
+    "pool_saturation_starts_at_realistic_concurrency": 25,
+    "target_100_completed_without_errors": true,
+    "limit_200_completed_without_errors": true,
+    "safe_capacity_decision": "NOT_ESTABLISHED_WITHOUT_A_FINISH_LATENCY_SLO_AND_HOST-RESOURCE TEST",
+    "provider_latency_caveat": "A 25 ms fake provider is not representative of OpenAI. Two historical OpenAI observations averaging about 2.97 s are insufficient for an SLO.",
+    "queue_examples": {"100_jobs_at_3_seconds_each_minutes":5,"100_jobs_at_15_seconds_each_minutes":25}
+  }
+}
