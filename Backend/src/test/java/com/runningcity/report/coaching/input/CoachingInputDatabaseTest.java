@@ -72,6 +72,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.dao.DataAccessException;
+import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
@@ -103,6 +104,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -1138,6 +1140,86 @@ class CoachingInputDatabaseTest {
     }
 
     @Test
+    void expiredTestLeaseCapturesAuditAndPreProviderCompletionFailureBeforeRecovery() {
+        try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
+            long owner = fixture.user();
+            SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
+            new TransactionTemplate(
+                    fixture.context.getBean(PlatformTransactionManager.class)
+            ).executeWithoutResult(status -> fixture.creation(3)
+                    .createPendingFromSourceSet(source.sourceSetId()).orElseThrow());
+            AtomicInteger providerCalls = new AtomicInteger();
+            AiModelPort provider = new AiModelPort() {
+                @Override
+                public AiModelResult generate(
+                        com.runningcity.report.job.port.AiModelRequest request,
+                        Duration timeout
+                ) {
+                    providerCalls.incrementAndGet();
+                    throw new AssertionError("expired lease reached provider");
+                }
+
+                @Override
+                public Optional<AiProviderRequestAudit> requestAudit(
+                        com.runningcity.report.job.port.AiModelRequest request
+                ) {
+                    return Optional.of(new AiProviderRequestAudit(
+                            "2", "RUN_COACHING_PROMPT_V2", request.canonicalSha256()
+                    ));
+                }
+            };
+            Instant claimedAt = Instant.now().truncatedTo(ChronoUnit.MICROS);
+            Clock clock = new FirstThenFixedClock(
+                    claimedAt, claimedAt.plusSeconds(3)
+            );
+            AiJobWorker worker = new AiJobWorker(
+                    "expired-admission-db",
+                    new AiGenerationJobClaimRepository(fixture.jdbc),
+                    new AiJobAttemptService(fixture.jdbc),
+                    new AiJobRetryPolicy(List.of(
+                            Duration.ofSeconds(30), Duration.ofMinutes(2)
+                    )),
+                    provider, Duration.ofSeconds(1), Duration.ofMillis(100),
+                    Duration.ofSeconds(2), AiJobWorker.ClaimScope.COACHING,
+                    clock, executor
+            );
+
+            ConcurrencyFailureException failure = assertThrows(
+                    ConcurrencyFailureException.class, worker::runOne
+            );
+            assertEquals("pre-provider completion lost lease or input identity",
+                    failure.getMessage());
+            assertEquals(0, providerCalls.get());
+            assertEquals("PROCESSING", fixture.scalarString("""
+                    SELECT state FROM ai_generation_job WHERE session_id=:session
+                    """, source.currentSessionId()));
+            assertEquals(0, fixture.jdbc.sql("""
+                    SELECT provider_call_count FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session
+                    """).param("session", source.currentSessionId())
+                    .query(Integer.class).single());
+            assertEquals(0L, fixture.jdbc.sql("""
+                    SELECT count(*) FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session AND attempt.outcome IS NOT NULL
+                    """).param("session", source.currentSessionId())
+                    .query(Long.class).single());
+
+            assertEquals(1, new AiJobRecoveryScheduler(fixture.jdbc)
+                    .recoverExpiredCoachingLeases(claimedAt.plusSeconds(3)));
+            assertEquals("PENDING", fixture.scalarString("""
+                    SELECT state FROM ai_generation_job WHERE session_id=:session
+                    """, source.currentSessionId()));
+            assertEquals("LEASE_EXPIRED", fixture.scalarString("""
+                    SELECT attempt.outcome FROM ai_generation_attempt attempt
+                    JOIN ai_generation_job job ON job.job_id=attempt.job_id
+                    WHERE job.session_id=:session
+                    """, source.currentSessionId()));
+        }
+    }
+
+    @Test
     void coachingValidationFailureIsFinalWithoutAnyPersistedResult() {
         try (Fixture fixture = fixture(); ExecutorService executor = Executors.newSingleThreadExecutor()) {
             long owner = fixture.user(); SourceSet source = fixture.currentWithAnchor(owner, 5_000L, 4_800L);
@@ -2090,6 +2172,35 @@ class CoachingInputDatabaseTest {
         @Override
         public void execute(Runnable command) {
             throw new RejectedExecutionException("deterministic provider handoff rejection");
+        }
+    }
+
+    private static final class FirstThenFixedClock extends Clock {
+        private final Instant first;
+        private final Instant later;
+        private final AtomicInteger calls = new AtomicInteger();
+
+        private FirstThenFixedClock(Instant first, Instant later) {
+            this.first = first;
+            this.later = later;
+        }
+
+        @Override
+        public ZoneOffset getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(java.time.ZoneId zone) {
+            if (!ZoneOffset.UTC.equals(zone)) {
+                throw new IllegalArgumentException("UTC only");
+            }
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return calls.getAndIncrement() == 0 ? first : later;
         }
     }
 
