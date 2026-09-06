@@ -127,8 +127,6 @@ public final class CoachingJourneyContractApplication {
                 proposal.put("reason", "서버가 계산한 허용 범위의 하한 목표입니다.");
                 ArrayNode proposalEvidence = proposal.putArray("evidence_refs");
                 proposalEvidence.add(evidence);
-            } else {
-                root.putNull("proposal");
             }
             try {
                 return objectMapper.writeValueAsString(root);
