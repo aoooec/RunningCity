@@ -1,0 +1,118 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="900" viewBox="0 0 1600 900" role="img" aria-labelledby="title desc">
+  <title id="title">RunningCity 서비스 아키텍처</title>
+  <desc id="desc">Wear OS 센서, Android와 React WebView, Spring Boot API, PostgreSQL과 Redis, 비동기 AI 코칭 파이프라인의 연결 구조</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071126"/>
+      <stop offset="0.55" stop-color="#0b1731"/>
+      <stop offset="1" stop-color="#15152f"/>
+    </linearGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#12dff2"/><stop offset="1" stop-color="#2d8fff"/></linearGradient>
+    <linearGradient id="violet" x1="0" y1="0" x2="1" y2="0"><stop stop-color="#677cff"/><stop offset="1" stop-color="#c15cf2"/></linearGradient>
+    <pattern id="grid" width="44" height="44" patternUnits="userSpaceOnUse"><path d="M44 0H0V44" fill="none" stroke="#1c3151" stroke-width="1" opacity=".3"/></pattern>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000716" flood-opacity=".55"/></filter>
+    <marker id="arrowC" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#24dcec"/></marker>
+    <marker id="arrowV" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M0 0l10 5-10 5z" fill="#9e78f7"/></marker>
+  </defs>
+
+  <rect width="1600" height="900" rx="34" fill="url(#bg)"/>
+  <rect width="1600" height="900" rx="34" fill="url(#grid)"/>
+  <circle cx="1510" cy="120" r="180" fill="#882bd0" opacity=".1"/>
+  <circle cx="150" cy="820" r="220" fill="#05dff0" opacity=".07"/>
+
+  <text x="70" y="75" fill="#f5fbff" font-family="Pretendard, Apple SD Gothic Neo, sans-serif" font-size="38" font-weight="800">RunningCity 서비스 아키텍처</text>
+  <text x="70" y="116" fill="#91a9c2" font-family="Pretendard, Apple SD Gothic Neo, sans-serif" font-size="21">센서에서 수집한 러닝 기록은 안전하게 저장되고, AI 코칭은 별도의 복구 가능한 작업 흐름으로 처리됩니다.</text>
+
+  <g font-family="Pretendard, Apple SD Gothic Neo, sans-serif" filter="url(#shadow)">
+    <g>
+      <rect x="65" y="165" width="290" height="595" rx="28" fill="#0d1d36" stroke="#1c6f89" stroke-width="2"/>
+      <text x="95" y="211" fill="#29e2f1" font-size="15" font-weight="800" letter-spacing="2">DEVICE LAYER</text>
+      <rect x="95" y="245" width="230" height="120" rx="20" fill="#142946" stroke="#2789a5"/>
+      <circle cx="132" cy="287" r="19" fill="none" stroke="#77f4ff" stroke-width="4"/><path d="M132 276v12l8 6" fill="none" stroke="#77f4ff" stroke-width="3" stroke-linecap="round"/>
+      <text x="165" y="284" fill="#f4fbff" font-size="23" font-weight="800">Wear OS</text>
+      <text x="165" y="315" fill="#9fb4c8" font-size="17">GPS · 심박 · 페이스</text>
+      <text x="165" y="340" fill="#9fb4c8" font-size="17">걸음 · 케이던스</text>
+      <rect x="95" y="410" width="230" height="140" rx="20" fill="#142946" stroke="#2789a5"/>
+      <rect x="116" y="438" width="34" height="60" rx="6" fill="none" stroke="#77f4ff" stroke-width="3"/><circle cx="133" cy="489" r="2" fill="#77f4ff"/>
+      <text x="165" y="454" fill="#f4fbff" font-size="23" font-weight="800">Android</text>
+      <text x="165" y="486" fill="#9fb4c8" font-size="17">Wear Data Layer</text>
+      <text x="165" y="513" fill="#9fb4c8" font-size="17">러닝 세션 제어</text>
+      <rect x="95" y="595" width="230" height="125" rx="20" fill="#152845" stroke="#2789a5"/>
+      <text x="120" y="636" fill="#f4fbff" font-size="23" font-weight="800">React WebView</text>
+      <text x="120" y="669" fill="#9fb4c8" font-size="17">상태 · 기록 · 코칭 UI</text>
+      <text x="120" y="696" fill="#9fb4c8" font-size="17">JS Bridge · REST API</text>
+    </g>
+
+    <g>
+      <rect x="420" y="165" width="430" height="595" rx="28" fill="#0e1c36" stroke="#4057a0" stroke-width="2"/>
+      <text x="450" y="211" fill="#8494ff" font-size="15" font-weight="800" letter-spacing="2">APPLICATION LAYER</text>
+      <rect x="450" y="245" width="370" height="86" rx="18" fill="#172341" stroke="#5069bd"/>
+      <text x="478" y="280" fill="#f5f7ff" font-size="23" font-weight="800">Spring Security</text>
+      <text x="478" y="307" fill="#a8b3d0" font-size="17">인증 사용자 · 세션 소유권 검증</text>
+      <rect x="450" y="360" width="370" height="213" rx="20" fill="#172341" stroke="#5069bd"/>
+      <text x="478" y="401" fill="#f5f7ff" font-size="25" font-weight="800">Spring Boot API</text>
+      <g font-size="17" fill="#b5c0da">
+        <rect x="478" y="430" width="145" height="44" rx="12" fill="#202f52"/><text x="550" y="458" text-anchor="middle">러닝 · 기록</text>
+        <rect x="643" y="430" width="145" height="44" rx="12" fill="#202f52"/><text x="715" y="458" text-anchor="middle">미션 · 보상</text>
+        <rect x="478" y="491" width="145" height="44" rx="12" fill="#202f52"/><text x="550" y="519" text-anchor="middle">쇼룸 · 소셜</text>
+        <rect x="643" y="491" width="145" height="44" rx="12" fill="#202f52"/><text x="715" y="519" text-anchor="middle">AI 코칭</text>
+      </g>
+      <rect x="450" y="610" width="370" height="110" rx="20" fill="#172341" stroke="#5069bd"/>
+      <text x="478" y="650" fill="#f5f7ff" font-size="22" font-weight="800">신뢰성 경계</text>
+      <text x="478" y="681" fill="#a8b3d0" font-size="17">멱등 종료 · 입력 고정 · 공개 오류 분리</text>
+    </g>
+
+    <g>
+      <rect x="915" y="165" width="620" height="210" rx="28" fill="#0c2034" stroke="#178594" stroke-width="2"/>
+      <text x="945" y="211" fill="#38e2e3" font-size="15" font-weight="800" letter-spacing="2">DATA LAYER</text>
+      <rect x="945" y="242" width="268" height="98" rx="18" fill="#143045" stroke="#1da4b3"/>
+      <ellipse cx="984" cy="273" rx="18" ry="7" fill="none" stroke="#8bfbff" stroke-width="3"/><path d="M966 273v27c0 9 36 9 36 0v-27M966 286c0 9 36 9 36 0" fill="none" stroke="#8bfbff" stroke-width="3"/>
+      <text x="1020" y="277" fill="#f3ffff" font-size="18" font-weight="800">PostgreSQL + PostGIS</text>
+      <text x="1020" y="307" fill="#a7c6d1" font-size="17">러닝 · 경로 · 코칭 작업</text>
+      <rect x="1235" y="242" width="270" height="98" rx="18" fill="#143045" stroke="#1da4b3"/>
+      <path d="M1262 270h35v29h-35zM1268 264h35v29" fill="none" stroke="#8bfbff" stroke-width="3"/>
+      <text x="1320" y="277" fill="#f3ffff" font-size="22" font-weight="800">Redis</text>
+      <text x="1320" y="307" fill="#a7c6d1" font-size="17">캐시 · 임시 상태</text>
+    </g>
+
+    <g>
+      <rect x="915" y="415" width="620" height="345" rx="28" fill="#171a37" stroke="#774fa8" stroke-width="2"/>
+      <text x="945" y="461" fill="#d083f3" font-size="15" font-weight="800" letter-spacing="2">ASYNCHRONOUS COACHING PIPELINE</text>
+      <g font-size="18">
+        <rect x="945" y="500" width="125" height="96" rx="17" fill="#222444" stroke="#8463b8"/>
+        <text x="1007" y="539" text-anchor="middle" fill="#fbf5ff" font-weight="800">입력 고정</text>
+        <text x="1007" y="568" text-anchor="middle" fill="#bdafd0" font-size="15">기록 · 회고</text>
+        <rect x="1090" y="500" width="125" height="96" rx="17" fill="#222444" stroke="#8463b8"/>
+        <text x="1152" y="539" text-anchor="middle" fill="#fbf5ff" font-weight="800">DB Job</text>
+        <text x="1152" y="568" text-anchor="middle" fill="#bdafd0" font-size="15">Lease · Retry</text>
+        <rect x="1235" y="500" width="125" height="96" rx="17" fill="#222444" stroke="#8463b8"/>
+        <text x="1297" y="539" text-anchor="middle" fill="#fbf5ff" font-weight="800">Spring AI</text>
+        <text x="1297" y="568" text-anchor="middle" fill="#bdafd0" font-size="15">OpenAI adapter</text>
+        <rect x="1380" y="500" width="125" height="96" rx="17" fill="#222444" stroke="#8463b8"/>
+        <text x="1442" y="539" text-anchor="middle" fill="#fbf5ff" font-weight="800">결과 검증</text>
+        <text x="1442" y="568" text-anchor="middle" fill="#bdafd0" font-size="15">Schema · 근거</text>
+      </g>
+      <g stroke="#9e78f7" stroke-width="3" fill="none" marker-end="url(#arrowV)">
+        <path d="M1072 548h14"/><path d="M1217 548h14"/><path d="M1362 548h14"/>
+      </g>
+      <rect x="945" y="632" width="560" height="84" rx="18" fill="#211f45" stroke="#9a64c4"/>
+      <text x="1225" y="667" text-anchor="middle" fill="#f9f2ff" font-size="21" font-weight="800">코칭 리포트 · 거리 목표 제안 · 사용자 결정</text>
+      <text x="1225" y="697" text-anchor="middle" fill="#c1b2d4" font-size="16">HTTP 요청과 분리되어 앱 종료나 서버 재시작 뒤에도 이어서 처리</text>
+    </g>
+  </g>
+
+  <g fill="none" stroke="#24dcec" stroke-width="4" marker-end="url(#arrowC)">
+    <path d="M210 367v38"/>
+    <path d="M210 553v37"/>
+    <path d="M357 657h58"/>
+    <path d="M852 286h57"/>
+  </g>
+  <path d="M850 470h35c17 0 30 14 30 30" fill="none" stroke="#9e78f7" stroke-width="4" marker-end="url(#arrowV)"/>
+  <path d="M915 675h-30c-18 0-32-14-32-32v-49" fill="none" stroke="#9e78f7" stroke-width="4" marker-end="url(#arrowV)"/>
+
+  <g font-family="Pretendard, Apple SD Gothic Neo, sans-serif" font-size="14" font-weight="700">
+    <rect x="229" y="376" width="86" height="25" rx="12" fill="#0b2d40"/><text x="272" y="394" text-anchor="middle" fill="#7deef7">Data Layer</text>
+    <rect x="241" y="563" width="74" height="25" rx="12" fill="#0b2d40"/><text x="278" y="581" text-anchor="middle" fill="#7deef7">JS Bridge</text>
+    <rect x="365" y="624" width="86" height="25" rx="12" fill="#0b2d40"/><text x="408" y="642" text-anchor="middle" fill="#7deef7">REST · JWT</text>
+  </g>
+</svg>

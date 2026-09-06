@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="620" viewBox="0 0 1600 620" role="img" aria-labelledby="title desc">
+  <title id="title">RunningCity 사용자 루프</title>
+  <desc id="desc">러닝 기록, 회고, AI 코칭, 목표 선택, 다음 러닝 평가가 보상과 성장으로 이어지는 순환 구조</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071126"/>
+      <stop offset="0.55" stop-color="#0b1731"/>
+      <stop offset="1" stop-color="#11152d"/>
+    </linearGradient>
+    <linearGradient id="card" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#142744"/>
+      <stop offset="1" stop-color="#101b32"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#11dff3"/>
+      <stop offset="1" stop-color="#6e7dff"/>
+    </linearGradient>
+    <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
+      <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#1d3153" stroke-width="1" opacity="0.34"/>
+    </pattern>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="5" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto">
+      <path d="M0,0 L10,5 L0,10 Z" fill="#20dbea"/>
+    </marker>
+  </defs>
+
+  <rect width="1600" height="620" rx="34" fill="url(#bg)"/>
+  <rect width="1600" height="620" rx="34" fill="url(#grid)"/>
+  <circle cx="1480" cy="92" r="125" fill="#6c2bc7" opacity="0.12"/>
+  <circle cx="115" cy="545" r="165" fill="#08d8ef" opacity="0.08"/>
+
+  <text x="70" y="74" fill="#f3fbff" font-family="Pretendard, Apple SD Gothic Neo, sans-serif" font-size="36" font-weight="800">달리기를 다음 행동으로 바꾸는 피드백 루프</text>
+  <text x="70" y="112" fill="#91a9c2" font-family="Pretendard, Apple SD Gothic Neo, sans-serif" font-size="21">측정된 기록에서 시작해 사용자가 다음 목표를 직접 선택하고, 달성 결과가 다시 코칭으로 이어집니다.</text>
+
+  <g font-family="Pretendard, Apple SD Gothic Neo, sans-serif">
+    <g transform="translate(64 165)">
+      <rect width="270" height="226" rx="24" fill="url(#card)" stroke="#1b7894" stroke-width="2"/>
+      <circle cx="43" cy="43" r="25" fill="#0e4056" stroke="#20dbea"/>
+      <path d="M34 51l8-15 8 7 8-13M42 36l-7-7M50 43l12 5" fill="none" stroke="#dffcff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="25" y="105" fill="#25e4f3" font-size="15" font-weight="800" letter-spacing="2">01 · RUN</text>
+      <text x="25" y="145" fill="#f3fbff" font-size="27" font-weight="800">러닝 기록</text>
+      <text x="25" y="181" fill="#9db1c7" font-size="18">거리 · 시간 · 페이스</text>
+      <text x="25" y="207" fill="#9db1c7" font-size="18">심박 · GPS 경로</text>
+    </g>
+
+    <g transform="translate(358 165)">
+      <rect width="270" height="226" rx="24" fill="url(#card)" stroke="#275a7a" stroke-width="2"/>
+      <circle cx="43" cy="43" r="25" fill="#152f50" stroke="#3aa9d7"/>
+      <path d="M33 50h20M33 41h15M35 30h17l7 7v23H35z" fill="none" stroke="#dffcff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="25" y="105" fill="#5bc9ee" font-size="15" font-weight="800" letter-spacing="2">02 · REFLECT</text>
+      <text x="25" y="145" fill="#f3fbff" font-size="27" font-weight="800">러닝 회고</text>
+      <text x="25" y="181" fill="#9db1c7" font-size="18">체감 난이도 · 만족도</text>
+      <text x="25" y="207" fill="#9db1c7" font-size="18">선택 메모</text>
+    </g>
+
+    <g transform="translate(652 165)">
+      <rect width="270" height="226" rx="24" fill="url(#card)" stroke="#3e4f96" stroke-width="2"/>
+      <circle cx="43" cy="43" r="25" fill="#222b62" stroke="#7788ff"/>
+      <path d="M32 36h22v17H42l-7 6v-6h-3zM38 42h2m6 0h2" fill="none" stroke="#e8eaff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="25" y="105" fill="#8b98ff" font-size="15" font-weight="800" letter-spacing="2">03 · COACH</text>
+      <text x="25" y="145" fill="#f3fbff" font-size="27" font-weight="800">AI 코칭</text>
+      <text x="25" y="181" fill="#9db1c7" font-size="18">이번 러닝 요약</text>
+      <text x="25" y="207" fill="#9db1c7" font-size="18">다음 거리 목표 제안</text>
+    </g>
+
+    <g transform="translate(946 165)">
+      <rect width="270" height="226" rx="24" fill="url(#card)" stroke="#6d4198" stroke-width="2"/>
+      <circle cx="43" cy="43" r="25" fill="#382355" stroke="#c06bf2"/>
+      <path d="M31 42l8 8 16-18M31 58h25" fill="none" stroke="#f5e9ff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="25" y="105" fill="#cf82f7" font-size="15" font-weight="800" letter-spacing="2">04 · CHOOSE</text>
+      <text x="25" y="145" fill="#f3fbff" font-size="27" font-weight="800">목표 선택</text>
+      <text x="25" y="181" fill="#9db1c7" font-size="18">새 목표 수락 또는</text>
+      <text x="25" y="207" fill="#9db1c7" font-size="18">현재 목표 유지</text>
+    </g>
+
+    <g transform="translate(1240 165)">
+      <rect width="270" height="226" rx="24" fill="url(#card)" stroke="#1b8792" stroke-width="2"/>
+      <circle cx="43" cy="43" r="25" fill="#103f49" stroke="#43e4d6"/>
+      <path d="M31 51l9-11 8 7 12-16M55 31h5v5" fill="none" stroke="#e4fffb" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+      <text x="25" y="105" fill="#54e8da" font-size="15" font-weight="800" letter-spacing="2">05 · GROW</text>
+      <text x="25" y="145" fill="#f3fbff" font-size="27" font-weight="800">다음 러닝 · 평가</text>
+      <text x="25" y="181" fill="#9db1c7" font-size="18">목표 달성 확인</text>
+      <text x="25" y="207" fill="#9db1c7" font-size="18">보상 · 캐릭터 성장</text>
+    </g>
+  </g>
+
+  <g stroke="#20dbea" stroke-width="4" fill="none" marker-end="url(#arrow)" filter="url(#glow)">
+    <path d="M336 278h18"/>
+    <path d="M630 278h18"/>
+    <path d="M924 278h18"/>
+    <path d="M1218 278h18"/>
+  </g>
+
+  <path d="M1375 415v85c0 34-28 62-62 62H197c-34 0-62-28-62-62v-72" fill="none" stroke="url(#accent)" stroke-width="4" stroke-linecap="round" marker-end="url(#arrow)"/>
+  <rect x="565" y="487" width="470" height="60" rx="30" fill="#0f2841" stroke="#1cb8ca"/>
+  <text x="800" y="525" text-anchor="middle" fill="#c7faff" font-family="Pretendard, Apple SD Gothic Neo, sans-serif" font-size="21" font-weight="700">달성 결과와 누적 기록이 다음 코칭의 근거가 됩니다</text>
+</svg>
