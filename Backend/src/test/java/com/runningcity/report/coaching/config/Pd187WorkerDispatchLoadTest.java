@@ -24,15 +24,16 @@ class Pd187WorkerDispatchLoadTest {
     @Test
     void syntheticBacklogDrainsImmediatelyAtDefaultAndConfiguredConcurrency()
             throws Exception {
-        LoadResult threeJobSentinel = runLoad(1, 3);
-        LoadResult productionDefault = runLoad(1, JOBS);
+        int defaultConcurrency = new CoachingWorkerProperties().getProviderConcurrency();
+        LoadResult threeJobSentinel = runLoad(defaultConcurrency, 3);
+        LoadResult productionDefault = runLoad(defaultConcurrency, JOBS);
         LoadResult configuredParallel = runLoad(4, JOBS);
 
         assertEquals(3, threeJobSentinel.completed());
-        assertEquals(1, threeJobSentinel.maxActive());
+        assertEquals(2, threeJobSentinel.maxActive());
         assertTrue(threeJobSentinel.elapsedMillis() < 1_000);
         assertEquals(JOBS, productionDefault.completed());
-        assertEquals(1, productionDefault.maxActive());
+        assertEquals(2, productionDefault.maxActive());
         assertTrue(productionDefault.elapsedMillis() < 10_000);
         assertEquals(JOBS, configuredParallel.completed());
         assertTrue(configuredParallel.maxActive() >= 2);
@@ -41,7 +42,8 @@ class Pd187WorkerDispatchLoadTest {
 
         System.out.printf(
                 "PD187_DISPATCH_LOAD fake_provider=true external_api_calls=0 "
-                        + "jobs=%d delay_ms=%d default_concurrency_elapsed_ms=%d "
+                        + "jobs=%d delay_ms=%d default_concurrency=2 "
+                        + "default_concurrency_elapsed_ms=%d "
                         + "configured_concurrency_4_elapsed_ms=%d "
                         + "three_job_sentinel_elapsed_ms=%d%n",
                 JOBS, FAKE_PROVIDER_MILLIS,

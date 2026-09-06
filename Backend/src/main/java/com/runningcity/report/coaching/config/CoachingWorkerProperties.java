@@ -17,7 +17,7 @@ public class CoachingWorkerProperties {
     private Duration providerQueueStartWait = Duration.ofSeconds(5);
     private Duration leaseDuration = Duration.ofSeconds(120);
     private Duration pollInterval = Duration.ofSeconds(30);
-    private int providerConcurrency = 1;
+    private int providerConcurrency = 2;
     private int maxJobsPerDrain = 32;
     private Duration maxDrainDuration = Duration.ofSeconds(5);
     private List<Duration> backoff = new ArrayList<>(List.of(

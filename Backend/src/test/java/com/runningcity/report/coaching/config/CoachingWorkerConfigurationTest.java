@@ -8,10 +8,12 @@ import com.runningcity.report.provider.gateway.ProviderTransport;
 import com.runningcity.report.provider.gateway.ProviderTransportResult;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.core.env.SystemEnvironmentPropertySource;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -46,7 +48,7 @@ class CoachingWorkerConfigurationTest {
         assertEquals(Duration.ofSeconds(100), properties.getProviderAttemptDeadline());
         assertEquals(Duration.ofSeconds(5), properties.getProviderQueueStartWait());
         assertEquals(Duration.ofSeconds(120), properties.getLeaseDuration());
-        assertEquals(1, properties.getProviderConcurrency());
+        assertEquals(2, properties.getProviderConcurrency());
         assertEquals(32, properties.getMaxJobsPerDrain());
         assertEquals(Duration.ofSeconds(5), properties.getMaxDrainDuration());
     }
@@ -114,26 +116,39 @@ class CoachingWorkerConfigurationTest {
                             "coachingProviderCallExecutor", ExecutorService.class
                     );
                     assertThat(executor).isInstanceOf(ThreadPoolExecutor.class);
-                    assertThat(((ThreadPoolExecutor) executor).getCorePoolSize()).isEqualTo(1);
+                    assertThat(((ThreadPoolExecutor) executor).getCorePoolSize()).isEqualTo(2);
+                    assertThat(((ThreadPoolExecutor) executor).getMaximumPoolSize()).isEqualTo(2);
                     assertThat(((ThreadPoolExecutor) executor).getQueue())
                             .isInstanceOf(ArrayBlockingQueue.class)
                             .hasSize(0);
                     assertThat(((ThreadPoolExecutor) executor).getQueue()
-                            .remainingCapacity()).isEqualTo(1);
+                            .remainingCapacity()).isEqualTo(2);
+                    ThreadPoolExecutor dispatchWorkers = (ThreadPoolExecutor) context.getBean(
+                            "coachingDispatchWorkerExecutor", ExecutorService.class
+                    );
+                    assertThat(dispatchWorkers.getCorePoolSize()).isEqualTo(2);
+                    assertThat(dispatchWorkers.getMaximumPoolSize()).isEqualTo(2);
                 });
     }
 
     @Test
-    void configuredConcurrencyAlsoBoundsInMemoryQueueCapacity() {
+    void environmentOverrideAlsoBoundsQueueAndSizesDispatchWorkers() {
         ProviderTransport transport = call -> new ProviderTransportResult(
                 "{}".getBytes(StandardCharsets.UTF_8),
                 new ProviderResponseMetadata("fake", null, null, null, null, 1L)
         );
         runner.withPropertyValues(
                         "runningcity.coaching.worker.enabled=true",
-                        "runningcity.coaching.worker.poll-interval=1h",
-                        "runningcity.coaching.worker.provider-concurrency=4"
+                        "runningcity.coaching.worker.poll-interval=1h"
                 )
+                .withInitializer(context -> context.getEnvironment().getPropertySources()
+                        .addFirst(new SystemEnvironmentPropertySource(
+                                "test-environment",
+                                Map.of(
+                                        "RUNNINGCITY_COACHING_WORKER_PROVIDER_CONCURRENCY",
+                                        "4"
+                                )
+                        )))
                 .withBean(JdbcClient.class, () -> mock(JdbcClient.class))
                 .withBean(
                         AiGenerationJobClaimRepository.class,
@@ -148,6 +163,11 @@ class CoachingWorkerConfigurationTest {
                     assertThat(executor.getCorePoolSize()).isEqualTo(4);
                     assertThat(executor.getMaximumPoolSize()).isEqualTo(4);
                     assertThat(executor.getQueue().remainingCapacity()).isEqualTo(4);
+                    ThreadPoolExecutor dispatchWorkers = (ThreadPoolExecutor) context.getBean(
+                            "coachingDispatchWorkerExecutor", ExecutorService.class
+                    );
+                    assertThat(dispatchWorkers.getCorePoolSize()).isEqualTo(4);
+                    assertThat(dispatchWorkers.getMaximumPoolSize()).isEqualTo(4);
                 });
     }
 }
