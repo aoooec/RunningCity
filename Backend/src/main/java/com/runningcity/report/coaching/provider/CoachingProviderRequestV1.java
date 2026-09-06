@@ -14,12 +14,15 @@ public record CoachingProviderRequestV1(
     public static final String PROMPT_VERSION = "RUN_COACHING_PROMPT_V1";
     public static final String SCHEMA_VERSION_2 = "2";
     public static final String PROMPT_VERSION_2 = "RUN_COACHING_PROMPT_V2";
+    public static final String PROMPT_VERSION_3 = "RUN_COACHING_PROMPT_V3";
 
     public CoachingProviderRequestV1 {
         boolean v1 = PROMPT_VERSION.equals(promptVersion) && SCHEMA_VERSION.equals(schemaVersion);
         boolean v2 = PROMPT_VERSION_2.equals(promptVersion)
                 && SCHEMA_VERSION_2.equals(schemaVersion);
-        if (!v1 && !v2) {
+        boolean v3 = PROMPT_VERSION_3.equals(promptVersion)
+                && SCHEMA_VERSION_2.equals(schemaVersion);
+        if (!v1 && !v2 && !v3) {
             throw new IllegalArgumentException("unsupported coaching provider request contract");
         }
         utf8 = Objects.requireNonNull(utf8, "utf8").clone();

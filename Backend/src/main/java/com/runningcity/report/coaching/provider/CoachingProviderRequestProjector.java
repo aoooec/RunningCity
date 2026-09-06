@@ -13,15 +13,19 @@ import java.util.Objects;
 
 /** Projects only the PD-165 allowlist; do not add canonical/source identity fields here. */
 public final class CoachingProviderRequestProjector {
-    private static final String INSTRUCTION = "Return exactly one Korean RUN_COACHING_RESULT v1 JSON object matching the selected provider schema. Use only supplied facts and allowlisted evidence_refs. For PROPOSAL, obey the server direction, inclusive bounds, and target grid; for REPORT_ONLY, do not propose a target. Do not infer medical or injury advice. Do not add facts.";
+    private static final String LEGACY_INSTRUCTION = "Return exactly one Korean RUN_COACHING_RESULT v1 JSON object matching the selected provider schema. Use only supplied facts and allowlisted evidence_refs. For PROPOSAL, obey the server direction, inclusive bounds, and target grid; for REPORT_ONLY, do not propose a target. Do not infer medical or injury advice. Do not add facts.";
+    private static final String EVIDENCE_BOUNDED_INSTRUCTION = LEGACY_INSTRUCTION
+            + " For every evidence_refs array, including report.evidence_refs and proposal.evidence_refs when present: select only values actually present in available_evidence_refs; include at least 1 and at most 3 values; and do not repeat a value within that array. A value is forbidden when it is absent from available_evidence_refs even if the global schema enum allows it. Validate report.evidence_refs and proposal.evidence_refs independently against all of these rules.";
 
     public CoachingProviderRequestV1 project(RunCoachingInputV1 input) {
         Objects.requireNonNull(input, "input");
         String json = projectionJson(input);
-        byte[] bytes = (INSTRUCTION + "\n" + json).getBytes(StandardCharsets.UTF_8);
+        boolean current = input.schemaVersion() == RunCoachingInputV1.SCHEMA_VERSION;
+        String instruction = current ? EVIDENCE_BOUNDED_INSTRUCTION : LEGACY_INSTRUCTION;
+        byte[] bytes = (instruction + "\n" + json).getBytes(StandardCharsets.UTF_8);
         return new CoachingProviderRequestV1(
-                input.schemaVersion() == RunCoachingInputV1.SCHEMA_VERSION
-                        ? CoachingProviderRequestV1.PROMPT_VERSION_2
+                current
+                        ? CoachingProviderRequestV1.PROMPT_VERSION_3
                         : CoachingProviderRequestV1.PROMPT_VERSION,
                 Integer.toString(input.schemaVersion()),
                 bytes,
