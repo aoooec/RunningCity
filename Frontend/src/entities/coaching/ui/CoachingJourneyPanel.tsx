@@ -24,6 +24,16 @@ const actionLabels: Record<CoachingAction, string> = {
   REPORT_MAINTAIN: "현재 목표 유지",
 };
 
+function retryAvailableText(value: string): string {
+  const availableAt = new Intl.DateTimeFormat("ko-KR", {
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(value));
+  return `${availableAt}부터 다시 시도할 수 있어요.`;
+}
+
 export function CoachingJourneyPanel({ sessionId }: Props) {
   const [reflection, setReflection] = useState<Reflection | null>(null);
   const [status, setStatus] = useState<CoachingStatus | null>(null);
@@ -230,7 +240,7 @@ export function CoachingJourneyPanel({ sessionId }: Props) {
         <div className="space-y-3 text-sm">
           <p>코칭 생성이 잠시 지연됐습니다.</p>
           {status.retryAvailableAt && (
-            <p className="text-gray-400">재시도 가능: {new Date(status.retryAvailableAt).toLocaleString()}</p>
+            <p className="text-gray-400">{retryAvailableText(status.retryAvailableAt)}</p>
           )}
           {status.retryAllowed && (
             <button type="button" className="w-full rounded border px-3 py-2" disabled={busy} onClick={() => void retry()}>

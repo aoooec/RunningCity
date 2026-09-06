@@ -138,6 +138,10 @@ describe("CoachingJourneyPanel retry availability", () => {
     });
     expect(getCoachingStatus).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "같은 기록으로 다시 시도" })).toBeNull();
+    const availability = screen.getByText(/부터 다시 시도할 수 있어요/).textContent ?? "";
+    expect(availability).toContain("월");
+    expect(availability).toContain("일");
+    expect(availability).not.toMatch(/AM|PM|\//);
 
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
