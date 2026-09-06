@@ -62,12 +62,20 @@ export function CoachingJourneyPanel({ sessionId }: Props) {
 
   useEffect(() => {
     if (!status || result) return;
-    if (!["WAITING_FOR_INPUTS", "PENDING", "PROCESSING"].includes(status.status)) return;
+    const waitingForJob = ["WAITING_FOR_INPUTS", "PENDING", "PROCESSING"]
+      .includes(status.status);
+    const waitingForResult = status.status === "SUCCEEDED";
+    if (!waitingForJob && !waitingForResult) return;
     const timer = window.setTimeout(() => {
-      void loadStatus().catch(() => setError("코칭 진행 상태를 갱신하지 못했습니다."));
+      const refresh = waitingForResult ? loadResult : loadStatus;
+      void refresh().catch(() => setError(
+        waitingForResult
+          ? "코칭 결과를 불러오지 못했습니다. 잠시 후 다시 확인해 주세요."
+          : "코칭 진행 상태를 갱신하지 못했습니다.",
+      ));
     }, 1_500);
     return () => window.clearTimeout(timer);
-  }, [loadStatus, result, status]);
+  }, [loadResult, loadStatus, result, status]);
 
   useEffect(() => {
     if (result) return;
@@ -96,9 +104,21 @@ export function CoachingJourneyPanel({ sessionId }: Props) {
         ? await skipReflection(sessionId)
         : await submitReflection(sessionId, { perceivedEffort: effort, satisfaction, note });
       setReflection(next);
-      await loadStatus();
+      setStatus({
+        status: "WAITING_FOR_INPUTS",
+        retryAllowed: false,
+        retryAvailableAt: null,
+      });
     } catch {
       setError("회고를 저장하지 못했습니다.");
+      setBusy(false);
+      return;
+    }
+    try {
+      await loadStatus();
+    } catch {
+      // The reflection is already terminal. Keep the truthful waiting state and
+      // let the normal status poll recover a briefly unavailable job projection.
     } finally {
       setBusy(false);
     }
@@ -200,6 +220,10 @@ export function CoachingJourneyPanel({ sessionId }: Props) {
 
       {status && !result && ["WAITING_FOR_INPUTS", "PENDING", "PROCESSING"].includes(status.status) && (
         <p className="text-sm text-gray-300">러닝 기록을 바탕으로 코칭을 준비하고 있어요.</p>
+      )}
+
+      {status?.status === "SUCCEEDED" && !result && (
+        <p role="status" className="text-sm text-gray-300">코칭 결과를 불러오는 중…</p>
       )}
 
       {status?.status === "FAILED_RETRYABLE" && !result && (

@@ -1,6 +1,6 @@
 import { act, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getCoachingStatus, getReflection } from "../api";
+import { getCoachingResult, getCoachingStatus, getReflection, submitReflection } from "../api";
 import { CoachingJourneyPanel } from "./CoachingJourneyPanel";
 
 vi.mock("../api", () => ({
@@ -21,6 +21,93 @@ afterEach(() => {
 });
 
 describe("CoachingJourneyPanel retry availability", () => {
+  it("recovers a result that becomes readable after the succeeded status", async () => {
+    vi.useFakeTimers();
+    vi.mocked(getReflection).mockResolvedValue({
+      sessionId: 11,
+      state: "SUBMITTED",
+      waitStartedAt: "2026-09-05T11:59:00.000Z",
+      deadlineAt: "2026-09-05T12:10:00.000Z",
+      terminalAt: "2026-09-05T12:00:00.000Z",
+      latestVersion: null,
+    });
+    vi.mocked(getCoachingStatus).mockResolvedValue({
+      status: "SUCCEEDED",
+      retryAllowed: false,
+      retryAvailableAt: null,
+    });
+    vi.mocked(getCoachingResult)
+      .mockRejectedValueOnce(new Error("result projection pending"))
+      .mockResolvedValueOnce({
+        sessionId: 11,
+        resultKind: "REPORT_ONLY",
+        report: { text: "이번 달리기 기록을 바탕으로 다음 목표를 준비했어요.", evidenceRefs: [] },
+        proposal: null,
+        reportOnlyReason: "DISTANCE_MISSING",
+        decision: null,
+        maintainAction: null,
+        maintainAllowed: false,
+        rejectAllowed: false,
+        expectedActiveMissionId: null,
+        seen: true,
+        createdAt: "2026-09-05T12:00:00.000Z",
+      });
+
+    await act(async () => {
+      render(<CoachingJourneyPanel sessionId={11} />);
+      await Promise.resolve();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(screen.getByRole("status").textContent).toContain("코칭 결과를 불러오는 중");
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_500);
+    });
+    expect(screen.getByText("이번 달리기 기록을 바탕으로 다음 목표를 준비했어요.")).toBeTruthy();
+  });
+
+  it("keeps a saved reflection and polls when the first status read is unavailable", async () => {
+    vi.mocked(getReflection).mockResolvedValue({
+      sessionId: 11,
+      state: "WAITING",
+      waitStartedAt: "2026-09-05T11:59:00.000Z",
+      deadlineAt: "2026-09-05T12:10:00.000Z",
+      terminalAt: null,
+      latestVersion: null,
+    });
+    vi.mocked(submitReflection).mockResolvedValue({
+      sessionId: 11,
+      state: "SUBMITTED",
+      waitStartedAt: "2026-09-05T11:59:00.000Z",
+      deadlineAt: "2026-09-05T12:10:00.000Z",
+      terminalAt: "2026-09-05T12:00:00.000Z",
+      latestVersion: {
+        version: 1,
+        perceivedEffort: 3,
+        satisfaction: 2,
+        note: null,
+        submittedAt: "2026-09-05T12:00:00.000Z",
+        updatedAt: "2026-09-05T12:00:00.000Z",
+      },
+    });
+    vi.mocked(getCoachingStatus).mockRejectedValueOnce(new Error("projection pending"));
+
+    await act(async () => {
+      render(<CoachingJourneyPanel sessionId={11} />);
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      screen.getByRole("button", { name: "회고 저장" }).click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(screen.queryByText("회고를 저장하지 못했습니다.")).toBeNull();
+    expect(screen.getByText("러닝 기록을 바탕으로 코칭을 준비하고 있어요.")).toBeTruthy();
+  });
+
   it("refetches once when the server-provided retry time arrives", async () => {
     vi.useFakeTimers();
     vi.setSystemTime("2026-09-05T12:00:00.000Z");
