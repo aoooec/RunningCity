@@ -64,7 +64,12 @@ def request(url: str) -> tuple[int, object]:
     try:
         with urllib.request.urlopen(url, timeout=2) as response:
             body = response.read()
-            return response.status, json.loads(body) if body else {}
+            if not body:
+                return response.status, {}
+            try:
+                return response.status, json.loads(body)
+            except json.JSONDecodeError:
+                return response.status, body.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as failure:
         body = failure.read()
         return failure.code, json.loads(body) if body else {}
