@@ -249,12 +249,12 @@ class SpringAiSpikeTransportTest {
     }
 
     @Test
-    void applicationConfigurationChecksInTheNarrowRestClientOverride() throws Exception {
+    void applicationConfigurationKeepsProviderHttpLoggingProductionSafe() throws Exception {
         PropertySource<?> source = new YamlPropertySourceLoader()
                 .load("application", new ClassPathResource("application.yml"))
                 .getFirst();
 
-        assertEquals("DEBUG", source.getProperty("logging.level.org.springframework.web"));
+        assertEquals("INFO", source.getProperty("logging.level.org.springframework.web"));
         assertEquals("INFO", source.getProperty(
                 "logging.level.org.springframework.web.client.DefaultRestClient"
         ));
