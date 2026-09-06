@@ -8,6 +8,7 @@ import com.runningcity.report.coaching.output.StrictCoachingOutputParser;
 import com.runningcity.report.coaching.output.ValidatedCoachingOutputV1;
 import com.runningcity.report.provider.ProviderFailureNormalizer;
 import com.runningcity.report.provider.ProviderFailureSignal;
+import com.runningcity.report.provider.ProviderValidationDetailCode;
 
 import java.util.Objects;
 
@@ -51,7 +52,7 @@ public final class ProviderCoachingGateway {
             ValidatedCoachingOutputV1 validated = validator.validate(input, parsed);
             return new ProviderCoachingResult(validated, transportResult.metadata());
         } catch (CoachingOutputValidationException failure) {
-            throw stableFailure(validationSignal(failure.errorCode()));
+            throw stableValidationFailure(failure.errorCode());
         }
     }
 
@@ -82,5 +83,36 @@ public final class ProviderCoachingGateway {
 
     private ProviderCallException stableFailure(ProviderFailureSignal signal) {
         return new ProviderCallException(failureNormalizer.normalize(signal, null, null));
+    }
+
+    private ProviderCallException stableValidationFailure(
+            CoachingOutputValidationException.ErrorCode code
+    ) {
+        return new ProviderCallException(
+                failureNormalizer.normalize(validationSignal(code), null, null)
+                        .withValidationDetail(validationDetail(code))
+        );
+    }
+
+    static ProviderValidationDetailCode validationDetail(
+            CoachingOutputValidationException.ErrorCode code
+    ) {
+        return switch (code) {
+            case VALIDATION_RESPONSE_TOO_LARGE -> ProviderValidationDetailCode.RESPONSE_TOO_LARGE;
+            case VALIDATION_RESPONSE_BOM -> ProviderValidationDetailCode.RESPONSE_BOM;
+            case VALIDATION_RESPONSE_UTF8 -> ProviderValidationDetailCode.RESPONSE_UTF8;
+            case VALIDATION_RESPONSE_BLANK -> ProviderValidationDetailCode.RESPONSE_BLANK;
+            case VALIDATION_RESPONSE_MALFORMED_JSON -> ProviderValidationDetailCode.RESPONSE_MALFORMED_JSON;
+            case VALIDATION_RESPONSE_DUPLICATE_KEY -> ProviderValidationDetailCode.RESPONSE_DUPLICATE_KEY;
+            case VALIDATION_RESPONSE_TRAILING_TOKEN -> ProviderValidationDetailCode.RESPONSE_TRAILING_TOKEN;
+            case VALIDATION_RESPONSE_SHAPE -> ProviderValidationDetailCode.RESPONSE_SHAPE;
+            case VALIDATION_OUTPUT_BRANCH -> ProviderValidationDetailCode.OUTPUT_BRANCH;
+            case VALIDATION_OUTPUT_TEXT -> ProviderValidationDetailCode.OUTPUT_TEXT;
+            case VALIDATION_OUTPUT_EVIDENCE -> ProviderValidationDetailCode.OUTPUT_EVIDENCE;
+            case VALIDATION_OUTPUT_PROPOSAL_SHAPE -> ProviderValidationDetailCode.PROPOSAL_SHAPE;
+            case VALIDATION_OUTPUT_PROPOSAL_CONSTRAINT -> ProviderValidationDetailCode.PROPOSAL_CONSTRAINT;
+            case VALIDATION_OUTPUT_TARGET_RANGE -> ProviderValidationDetailCode.TARGET_RANGE;
+            case VALIDATION_OUTPUT_TARGET_GRID -> ProviderValidationDetailCode.TARGET_GRID;
+        };
     }
 }

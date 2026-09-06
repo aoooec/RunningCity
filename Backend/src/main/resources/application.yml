@@ -32,10 +32,10 @@
     jpa:
       hibernate:
         ddl-auto: none  # 개발: update, 운영: validate
-      show-sql: true    # 개발 중에만 권장
+      show-sql: false
       properties:
         hibernate:
-          format_sql: true
+          format_sql: false
           jdbc.time_zone: UTC
         #database-platform: org.hibernate.spatial.dialect.postgis.PostgisPG16Dialect
 
@@ -54,10 +54,10 @@
 
   logging:
     level:
-      org.springframework.web: DEBUG
+      org.springframework.web: INFO
       org.springframework.web.client.DefaultRestClient: INFO
-      org.springframework.data.redis: DEBUG  # ✅ Redis 로그
-      com.runningcity: DEBUG  # ✅ 내 코드 로그
+      org.springframework.data.redis: INFO
+      com.runningcity: INFO
 
   runningcity:
     auth:

@@ -1,5 +1,9 @@
 package com.runningcity.report.provider.gateway;
 
+import com.runningcity.report.provider.ProviderFailure;
+import com.runningcity.report.provider.ProviderFailureCode;
+import com.runningcity.report.provider.ProviderValidationDetailCode;
+
 /** Allowlisted one-shot evidence. Provider request/response bodies never enter this value. */
 public record ProviderOneShotReceipt(
         Outcome outcome,
@@ -11,7 +15,8 @@ public record ProviderOneShotReceipt(
         Long totalTokens,
         Long latencyMillis,
         int providerCallCount,
-        String stableErrorCode
+        String stableErrorCode,
+        String stableValidationDetailCode
 ) {
     public ProviderOneShotReceipt {
         if (outcome == null || requestSchemaVersion == null
@@ -25,6 +30,17 @@ public record ProviderOneShotReceipt(
         if (stableErrorCode != null && stableErrorCode.isBlank()) {
             throw new IllegalArgumentException("one-shot receipt error code is blank");
         }
+        if (stableValidationDetailCode != null) {
+            ProviderValidationDetailCode detail = ProviderValidationDetailCode.valueOf(
+                    stableValidationDetailCode
+            );
+            ProviderFailureCode coarse = ProviderFailureCode.valueOf(stableErrorCode);
+            if (!detail.isCompatibleWith(coarse)) {
+                throw new IllegalArgumentException(
+                        "one-shot validation detail does not match coarse code"
+                );
+            }
+        }
     }
 
     public static ProviderOneShotReceipt success(
@@ -36,7 +52,8 @@ public record ProviderOneShotReceipt(
         return new ProviderOneShotReceipt(
                 Outcome.PASS, requestSchemaVersion, promptVersion,
                 metadata.model(), metadata.inputTokens(), metadata.outputTokens(),
-                metadata.totalTokens(), metadata.latencyMillis(), providerCallCount, null
+                metadata.totalTokens(), metadata.latencyMillis(), providerCallCount,
+                null, null
         );
     }
 
@@ -48,7 +65,24 @@ public record ProviderOneShotReceipt(
     ) {
         return new ProviderOneShotReceipt(
                 Outcome.FAIL, requestSchemaVersion, promptVersion,
-                null, null, null, null, null, providerCallCount, stableErrorCode
+                null, null, null, null, null, providerCallCount,
+                stableErrorCode, null
+        );
+    }
+
+    public static ProviderOneShotReceipt failure(
+            String requestSchemaVersion,
+            String promptVersion,
+            int providerCallCount,
+            ProviderFailure failure
+    ) {
+        return new ProviderOneShotReceipt(
+                Outcome.FAIL, requestSchemaVersion, promptVersion,
+                null, null, null, null, null, providerCallCount,
+                failure.code().name(),
+                failure.validationDetailCode() == null
+                        ? null
+                        : failure.validationDetailCode().name()
         );
     }
 

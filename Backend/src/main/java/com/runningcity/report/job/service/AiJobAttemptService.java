@@ -9,6 +9,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.runningcity.report.coaching.output.RunCoachingOutputV1;
 import com.runningcity.report.provider.gateway.ProviderCoachingResult;
+import com.runningcity.report.provider.ProviderValidationDetailCode;
 import org.springframework.dao.ConcurrencyFailureException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
@@ -78,10 +79,23 @@ public class AiJobAttemptService {
             AiJobRetryPolicy.Decision decision,
             Instant now
     ) {
+        completeFailure(claim, workerId, decision, now, null);
+    }
+
+    @Transactional
+    public void completeFailure(
+            ClaimedJob claim,
+            String workerId,
+            AiJobRetryPolicy.Decision decision,
+            Instant now,
+            ProviderValidationDetailCode validationDetailCode
+    ) {
         if (decision.state() == AiJobState.FAILED_RETRYABLE) {
-            completeRetryable(claim, workerId, decision, now);
+            completeRetryable(
+                    claim, workerId, decision, now, validationDetailCode
+            );
         } else if (decision.state() == AiJobState.FAILED_FINAL) {
-            completeFinal(claim, workerId, decision, now);
+            completeFinal(claim, workerId, decision, now, validationDetailCode);
         } else {
             throw new IllegalArgumentException("failure decision must be terminal or retryable");
         }
@@ -257,12 +271,14 @@ public class AiJobAttemptService {
             ClaimedJob claim,
             String workerId,
             AiJobRetryPolicy.Decision decision,
-            Instant now
+            Instant now,
+            ProviderValidationDetailCode validationDetailCode
     ) {
         int updated = jdbcClient.sql(completionSql(false))
                 .param("outcome", AiAttemptOutcome.FAILED_RETRYABLE.name())
                 .param("state", AiJobState.FAILED_RETRYABLE.name())
                 .param("error", decision.errorCode().name())
+                .param("validationDetail", detailValue(validationDetailCode))
                 .param("nextAttemptAt", databaseTime(decision.nextAttemptAt()))
                 .param("now", databaseTime(now))
                 .param("attemptId", claim.attemptId())
@@ -279,12 +295,14 @@ public class AiJobAttemptService {
             ClaimedJob claim,
             String workerId,
             AiJobRetryPolicy.Decision decision,
-            Instant now
+            Instant now,
+            ProviderValidationDetailCode validationDetailCode
     ) {
         int updated = jdbcClient.sql(completionSql(true))
                 .param("outcome", AiAttemptOutcome.FAILED_FINAL.name())
                 .param("state", AiJobState.FAILED_FINAL.name())
                 .param("error", decision.errorCode().name())
+                .param("validationDetail", detailValue(validationDetailCode))
                 .param("now", databaseTime(now))
                 .param("attemptId", claim.attemptId())
                 .param("jobId", claim.jobId())
@@ -303,7 +321,9 @@ public class AiJobAttemptService {
         return """
                 WITH attempt_done AS (
                     UPDATE ai_generation_attempt attempt
-                    SET outcome = :outcome, error_code = :error, finished_at = :now
+                    SET outcome = :outcome, error_code = :error,
+                        provider_validation_detail_code = :validationDetail,
+                        finished_at = :now
                     FROM ai_generation_job job, ai_generation_input input
                     WHERE attempt.attempt_id = :attemptId
                       AND attempt.job_id = job.job_id
@@ -328,6 +348,10 @@ public class AiJobAttemptService {
 
     private OffsetDateTime databaseTime(Instant value) {
         return value.atOffset(ZoneOffset.UTC);
+    }
+
+    private String detailValue(ProviderValidationDetailCode detail) {
+        return detail == null ? null : detail.name();
     }
 
     private void requireSingleUpdate(int updated, String operation) {

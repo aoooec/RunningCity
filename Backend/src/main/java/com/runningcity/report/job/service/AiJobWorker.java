@@ -2,6 +2,7 @@ package com.runningcity.report.job.service;
 
 import com.runningcity.report.job.config.AiRecoveryProperties;
 import com.runningcity.report.job.domain.AiJobErrorCode;
+import com.runningcity.report.job.domain.AiJobFailurePhase;
 import com.runningcity.report.job.domain.AiJobState;
 import com.runningcity.report.job.port.AiModelFailure;
 import com.runningcity.report.job.port.AiModelPort;
@@ -11,6 +12,9 @@ import com.runningcity.report.job.port.AiPreparedCall;
 import com.runningcity.report.job.port.AiProviderRequestAudit;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository;
 import com.runningcity.report.job.repository.AiGenerationJobClaimRepository.ClaimedJob;
+import com.runningcity.report.provider.ProviderValidationDetailCode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -26,6 +30,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 
 public final class AiJobWorker {
+    private static final Logger log = LoggerFactory.getLogger(AiJobWorker.class);
     private static final String LEGACY_INPUT_KIND = "V1_REPORT_COMPAT";
     private static final String COACHING_INPUT_KIND = "RUN_COACHING_V1";
     private final String workerId;
@@ -119,7 +124,10 @@ public final class AiJobWorker {
         }
         ClaimedJob claim = maybeClaim.get();
         if (!matchesJobType(claim)) {
-            return finishBeforeProviderCall(claim, AiJobErrorCode.VALIDATION_DOMAIN);
+            return finishBeforeProviderCall(
+                    claim, AiJobErrorCode.VALIDATION_DOMAIN,
+                    AiJobFailurePhase.DOMAIN, false
+            );
         }
         AiModelRequest request = new AiModelRequest(
                 claim.inputKind(), claim.schemaVersion(), claim.canonicalSha256(),
@@ -131,37 +139,45 @@ public final class AiJobWorker {
             prepared = modelPort.prepare(request);
             audit = prepared.audit().orElse(null);
         } catch (AiModelFailure failure) {
-            return finishBeforeProviderCall(claim, failure.errorCode());
+            return finishBeforeProviderCall(
+                    claim, failure.errorCode(), failure.phase(),
+                    failure.unexpectedInternal()
+            );
         }
         if (COACHING_INPUT_KIND.equals(claim.inputKind()) && audit == null) {
-            return finishBeforeProviderCall(claim, AiJobErrorCode.VALIDATION_DOMAIN);
+            return finishBeforeProviderCall(
+                    claim, AiJobErrorCode.VALIDATION_DOMAIN,
+                    AiJobFailurePhase.AUDIT, false
+            );
         }
         try {
             AiModelResult result = call(claim, prepared, audit);
             if (COACHING_INPUT_KIND.equals(claim.inputKind())) {
                 if (result.coachingResult() == null) {
-                    return finishFailure(claim, AiJobErrorCode.VALIDATION_DOMAIN);
+                    return finishFailure(
+                            claim, AiJobErrorCode.VALIDATION_DOMAIN, null,
+                            AiJobFailurePhase.DOMAIN, false
+                    );
                 }
-                AiJobState completed = attemptService.completeCoachingSuccess(
-                        claim, workerId, result, clock.instant()
-                );
-                return completed == AiJobState.SUCCEEDED ? RunOutcome.SUCCEEDED : RunOutcome.FAILED_FINAL;
+                return finishCoachingSuccess(claim, result);
             }
             if (result.content() == null || result.content().isBlank()) {
-                return finishFailure(claim, AiJobErrorCode.BLANK_RESPONSE);
+                return finishFailure(
+                        claim, AiJobErrorCode.BLANK_RESPONSE, null,
+                        AiJobFailurePhase.RESPONSE, false
+                );
             }
-            AiJobState completed = attemptService.completeSuccess(
-                    claim, workerId, result, clock.instant()
-            );
-            return completed == AiJobState.SUCCEEDED
-                    ? RunOutcome.SUCCEEDED
-                    : RunOutcome.FAILED_FINAL;
+            return finishLegacySuccess(claim, result);
         } catch (ProviderAdmissionFailure failure) {
             return finishBeforeProviderCall(
-                    claim, AiJobErrorCode.INFRASTRUCTURE_TEMPORARY
+                    claim, AiJobErrorCode.INFRASTRUCTURE_TEMPORARY,
+                    failure.phase(), false
             );
         } catch (AiModelFailure failure) {
-            return finishFailure(claim, failure.errorCode());
+            return finishFailure(
+                    claim, failure.errorCode(), failure.validationDetailCode(),
+                    failure.phase(), failure.unexpectedInternal()
+            );
         }
     }
 
@@ -177,7 +193,7 @@ public final class AiJobWorker {
         ProviderCallGate gate = new ProviderCallGate();
         ProviderCallTask task = new ProviderCallTask(() -> {
             if (!gate.awaitAuthorization()) {
-                throw new ProviderAdmissionFailure();
+                throw new ProviderAdmissionFailure(AiJobFailurePhase.AUDIT);
             }
             return prepared.execute(providerAttemptDeadline);
         });
@@ -185,12 +201,12 @@ public final class AiJobWorker {
             callExecutor.execute(task);
         } catch (RejectedExecutionException rejected) {
             task.cancelBeforeStart();
-            throw new ProviderAdmissionFailure();
+            throw new ProviderAdmissionFailure(AiJobFailurePhase.QUEUE_START);
         }
         try {
             if (!task.awaitStart(providerQueueStartWait)
                     && task.cancelBeforeStart()) {
-                throw new ProviderAdmissionFailure();
+                throw new ProviderAdmissionFailure(AiJobFailurePhase.QUEUE_START);
             }
             try {
                 attemptService.markProviderCallStarted(
@@ -199,7 +215,7 @@ public final class AiJobWorker {
             } catch (RuntimeException auditFailure) {
                 gate.abort();
                 task.cancel(false);
-                throw new ProviderAdmissionFailure();
+                throw new ProviderAdmissionFailure(AiJobFailurePhase.AUDIT);
             }
             gate.authorize();
             return task.get(providerAttemptDeadline.toMillis(), TimeUnit.MILLISECONDS);
@@ -216,7 +232,11 @@ public final class AiJobWorker {
             if (execution.getCause() instanceof AiModelFailure failure) {
                 throw failure;
             }
-            throw new AiModelFailure(AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE);
+            throw new AiModelFailure(
+                    AiModelFailure.Kind.TEMPORARY_INFRASTRUCTURE,
+                    AiJobErrorCode.INFRASTRUCTURE_TEMPORARY,
+                    AiJobFailurePhase.RESPONSE, null, true
+            );
         }
     }
 
@@ -283,8 +303,15 @@ public final class AiJobWorker {
     }
 
     private static final class ProviderAdmissionFailure extends RuntimeException {
-        private ProviderAdmissionFailure() {
+        private final AiJobFailurePhase phase;
+
+        private ProviderAdmissionFailure(AiJobFailurePhase phase) {
             super("provider admission failed", null, false, false);
+            this.phase = phase;
+        }
+
+        private AiJobFailurePhase phase() {
+            return phase;
         }
     }
 
@@ -295,23 +322,159 @@ public final class AiJobWorker {
                 && "RUN_COACHING_V1".equals(claim.jobType()));
     }
 
-    private RunOutcome finishFailure(ClaimedJob claim, AiJobErrorCode error) {
+    private RunOutcome finishFailure(
+            ClaimedJob claim,
+            AiJobErrorCode error,
+            ProviderValidationDetailCode validationDetail,
+            AiJobFailurePhase phase,
+            boolean unexpectedInternal
+    ) {
         AiJobRetryPolicy.Decision decision = retryPolicy.classify(
                 error, claim.attemptNo(), claim.maxAttempts(), clock.instant()
         );
-        attemptService.completeFailure(claim, workerId, decision, clock.instant());
+        try {
+            if (validationDetail == null) {
+                attemptService.completeFailure(
+                        claim, workerId, decision, clock.instant()
+                );
+            } else {
+                attemptService.completeFailure(
+                        claim, workerId, decision, clock.instant(), validationDetail
+                );
+            }
+        } catch (RuntimeException persistenceFailure) {
+            logPersistenceFailure(
+                    claim, error, validationDetail, true
+            );
+            throw persistenceFailure;
+        }
+        logFailureTransition(
+                claim, decision, validationDetail, phase, true,
+                unexpectedInternal
+        );
         return decision.state() == AiJobState.FAILED_RETRYABLE
                 ? RunOutcome.FAILED_RETRYABLE
                 : RunOutcome.FAILED_FINAL;
     }
 
-    private RunOutcome finishBeforeProviderCall(ClaimedJob claim, AiJobErrorCode error) {
+    private RunOutcome finishBeforeProviderCall(
+            ClaimedJob claim,
+            AiJobErrorCode error,
+            AiJobFailurePhase phase,
+            boolean unexpectedInternal
+    ) {
         AiJobRetryPolicy.Decision decision = retryPolicy.classify(
                 error, claim.attemptNo(), claim.maxAttempts(), clock.instant()
         );
-        attemptService.completeBeforeProviderCallFailure(claim, workerId, decision, clock.instant());
+        try {
+            attemptService.completeBeforeProviderCallFailure(
+                    claim, workerId, decision, clock.instant()
+            );
+        } catch (RuntimeException persistenceFailure) {
+            logPersistenceFailure(claim, error, null, false);
+            throw persistenceFailure;
+        }
+        logFailureTransition(
+                claim, decision, null, phase, false, unexpectedInternal
+        );
         return decision.state() == AiJobState.FAILED_RETRYABLE
                 ? RunOutcome.FAILED_RETRYABLE : RunOutcome.FAILED_FINAL;
+    }
+
+    private RunOutcome finishCoachingSuccess(
+            ClaimedJob claim,
+            AiModelResult result
+    ) {
+        AiJobState completed;
+        try {
+            completed = attemptService.completeCoachingSuccess(
+                    claim, workerId, result, clock.instant()
+            );
+        } catch (RuntimeException persistenceFailure) {
+            logPersistenceFailure(
+                    claim, AiJobErrorCode.COACHING_RESULT_ALREADY_EXISTS,
+                    null, true
+            );
+            throw persistenceFailure;
+        }
+        if (completed == AiJobState.SUCCEEDED) return RunOutcome.SUCCEEDED;
+        logFinalConflict(
+                claim, AiJobErrorCode.COACHING_RESULT_ALREADY_EXISTS
+        );
+        return RunOutcome.FAILED_FINAL;
+    }
+
+    private RunOutcome finishLegacySuccess(
+            ClaimedJob claim,
+            AiModelResult result
+    ) {
+        AiJobState completed;
+        try {
+            completed = attemptService.completeSuccess(
+                    claim, workerId, result, clock.instant()
+            );
+        } catch (RuntimeException persistenceFailure) {
+            logPersistenceFailure(
+                    claim, AiJobErrorCode.REPORT_ALREADY_EXISTS, null, true
+            );
+            throw persistenceFailure;
+        }
+        if (completed == AiJobState.SUCCEEDED) return RunOutcome.SUCCEEDED;
+        logFinalConflict(claim, AiJobErrorCode.REPORT_ALREADY_EXISTS);
+        return RunOutcome.FAILED_FINAL;
+    }
+
+    private void logFinalConflict(ClaimedJob claim, AiJobErrorCode error) {
+        AiJobRetryPolicy.Decision decision = new AiJobRetryPolicy.Decision(
+                AiJobState.FAILED_FINAL, error, null
+        );
+        logFailureTransition(
+                claim, decision, null, AiJobFailurePhase.PERSIST, true, false
+        );
+    }
+
+    private void logFailureTransition(
+            ClaimedJob claim,
+            AiJobRetryPolicy.Decision decision,
+            ProviderValidationDetailCode validationDetail,
+            AiJobFailurePhase phase,
+            boolean providerCallStarted,
+            boolean unexpectedInternal
+    ) {
+        String detail = validationDetail == null ? "NONE" : validationDetail.name();
+        String template = "event=ai_job_attempt_failed jobId={} attemptId={} "
+                + "attemptNo={} maxAttempts={} coarseFailureCode={} "
+                + "validationDetailCode={} phase={} retryable={} nextState={} "
+                + "providerCallStarted={}";
+        Object[] fields = {
+                claim.jobId(), claim.attemptId(), claim.attemptNo(),
+                claim.maxAttempts(), decision.errorCode().name(), detail,
+                phase.name(), decision.state() == AiJobState.FAILED_RETRYABLE,
+                decision.state().name(), providerCallStarted
+        };
+        if (unexpectedInternal) {
+            log.error(template, fields);
+        } else {
+            log.warn(template, fields);
+        }
+    }
+
+    private void logPersistenceFailure(
+            ClaimedJob claim,
+            AiJobErrorCode coarseFailure,
+            ProviderValidationDetailCode validationDetail,
+            boolean providerCallStarted
+    ) {
+        log.error(
+                "event=ai_job_attempt_persist_failed jobId={} attemptId={} "
+                        + "attemptNo={} maxAttempts={} coarseFailureCode={} "
+                        + "validationDetailCode={} phase=PERSIST "
+                        + "providerCallStarted={}",
+                claim.jobId(), claim.attemptId(), claim.attemptNo(),
+                claim.maxAttempts(), coarseFailure.name(),
+                validationDetail == null ? "NONE" : validationDetail.name(),
+                providerCallStarted
+        );
     }
 
     public enum RunOutcome {

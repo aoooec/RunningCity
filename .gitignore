@@ -12,6 +12,7 @@
 /deploy/secrets
 /deploy/nginx/static/
 /Backend/src/main/resources/application*.yml
+!/Backend/src/main/resources/application-local.yml
 
 # frontend
 Frontend/node_modules/

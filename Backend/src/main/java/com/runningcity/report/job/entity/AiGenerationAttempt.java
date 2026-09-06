@@ -2,6 +2,7 @@ package com.runningcity.report.job.entity;
 
 import com.runningcity.report.job.domain.AiAttemptOutcome;
 import com.runningcity.report.job.domain.AiJobErrorCode;
+import com.runningcity.report.provider.ProviderValidationDetailCode;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -57,6 +58,10 @@ public class AiGenerationAttempt {
     @Enumerated(EnumType.STRING)
     @Column(name = "error_code", length = 80)
     private AiJobErrorCode errorCode;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "provider_validation_detail_code", length = 40)
+    private ProviderValidationDetailCode providerValidationDetailCode;
 
     @Column(name = "started_at", nullable = false, updatable = false)
     private Instant startedAt;
