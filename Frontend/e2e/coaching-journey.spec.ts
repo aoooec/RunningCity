@@ -817,17 +817,42 @@ async function captureCatalogEvidence(page: Page, capture: CatalogCapture) {
   if (!screenshotEvidenceEnabled || !screenshotDir) return;
   mkdirSync(screenshotDir, { recursive: true });
   await resetCatalogScroll(page);
+  let paddedScrollContainer = false;
   if (capture.focus) {
-    await capture.focus.evaluate((element) => {
+    paddedScrollContainer = await capture.focus.evaluate((element) => {
+      let scrollContainer = element.parentElement;
+      while (scrollContainer) {
+        const overflowY = window.getComputedStyle(scrollContainer).overflowY;
+        if (["auto", "scroll"].includes(overflowY)) break;
+        scrollContainer = scrollContainer.parentElement;
+      }
+      if (scrollContainer) {
+        scrollContainer.dataset.evidenceOriginalPaddingBottom = scrollContainer.style.paddingBottom;
+        scrollContainer.dataset.evidencePadded = "true";
+        scrollContainer.style.paddingBottom = `${Math.round(scrollContainer.clientHeight / 2)}px`;
+      }
       element.scrollIntoView({ block: "center", inline: "nearest" });
+      return scrollContainer != null;
     });
     await page.waitForTimeout(50);
   }
-  await page.screenshot({
-    path: path.join(screenshotDir, capture.file),
-    fullPage: true,
-    animations: "disabled",
-  });
+  try {
+    await page.screenshot({
+      path: path.join(screenshotDir, capture.file),
+      fullPage: true,
+      animations: "disabled",
+    });
+  } finally {
+    if (paddedScrollContainer) {
+      await page.evaluate(() => {
+        const scrollContainer = document.querySelector<HTMLElement>("[data-evidence-padded='true']");
+        if (!scrollContainer) return;
+        scrollContainer.style.paddingBottom = scrollContainer.dataset.evidenceOriginalPaddingBottom ?? "";
+        delete scrollContainer.dataset.evidenceOriginalPaddingBottom;
+        delete scrollContainer.dataset.evidencePadded;
+      });
+    }
+  }
   const route = new URL(page.url()).hash.replace(/^#/, "")
     .replace(/\/report\/\d+$/, "/report/:sid") || "/";
   screenshotEvidence.push({
