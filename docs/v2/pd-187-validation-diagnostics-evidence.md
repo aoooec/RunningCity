@@ -93,29 +93,58 @@ activated local behavior.
 - full backend suite: 325 discovered, 217 executed, 108 conditional skips,
   0 failures, 0 errors.
 
-## Proposed actual reliability gate
+## Actual reliability gate result
 
-Actual calls remain prohibited until the user directly approves a new bounded
-probe. The proposed plan uses fixed model `gpt-5.4-mini-2026-03-17`, synthetic
-input, no retry, and a hard maximum of 12 additional calls:
+The user directly approved a bounded probe using fixed model
+`gpt-5.4-mini-2026-03-17`, synthetic input, no retry, and a hard maximum of 12
+calls. The concurrency-1 and concurrency-2 gates each produced four schema- and
+domain-valid results. The concurrency-4 stage produced three valid results and
+one `VALIDATION_DOMAIN` failure with allowlisted detail `OUTPUT_EVIDENCE`.
 
-1. four sequential calls at provider concurrency 1;
-2. only if all four are schema-valid, domain-valid, and operationally clean,
-   four calls at concurrency 2;
-3. only if that stage also passes, four calls at concurrency 4.
+| Concurrency | Valid / calls | Elapsed | Throughput | Latency p50 / p95 |
+|---:|---:|---:|---:|---:|
+| 1 | 4 / 4 | 8.548 s | 0.468 req/s | 2.088 / 2.801 s |
+| 2 | 4 / 4 | 3.572 s | 1.120 req/s | 1.720 / 1.852 s |
+| 4 | 3 / 4 | 3.651 s | 0.822 valid req/s | 1.641 / 3.650 s |
 
-Any allowlisted validation detail, 429, 5xx, timeout, unexpected error, or cost
-risk stops the current and all later stages. Receipts retain only aggregate
-counts, latency/token totals available through safe metadata, coarse codes, and
-allowlisted validation details. They retain no raw prompt, response, credential,
-or personal data.
+All four concurrency-4 calls were already in that approved concurrent stage
+when its failure was observed; there was no later stage or retry. Total provider
+calls were exactly 12 and retry amplification was zero. There were no 429, 5xx,
+timeout, or unexpected-error outcomes. The 11 successful results reported
+7,604 tokens in aggregate. Usage for the validation-failed call was unavailable,
+so that is a lower bound and no cost estimate is claimed.
 
-If the sequential gate exposes a detail, the probe stops and reports it before
-any prompt or schema change. Response parser details point first to transport or
-schema handling; output branch/text/evidence/proposal/target details point to a
-prompt, schema, or domain-contract mismatch. The exact correction still
-requires a separate evidence-based decision. Production provider concurrency
-remains 1, Hikari remains 10, and no prompt or output schema changed here.
+The aggregate artifact and test result contain no credential, authorization,
+raw-content canary, prompt, response, or personal data. Their post-run pattern
+audit passed. The raw aggregate SHA-256 is
+`633515b67e8410e9724519d78330c1f68264ac88bb8e1272ee43328b7d48be19`.
+
+## Evidence-rule diagnosis and next decision
+
+The new detail proves that the failure occurred in the evidence-reference
+domain boundary. It does not reveal which evidence item or exact failed
+subcondition, and no raw response is required or retained to establish the
+contract gap:
+
+- the prompt says to use allowlisted evidence but does not explicitly require
+  each evidence array to contain one to three distinct values selected from
+  `available_evidence_refs`;
+- the provider schema restricts item values to the global enum but does not
+  enforce cardinality, uniqueness, or per-input availability;
+- the domain validator requires one to three unique references and rejects a
+  prior anchor or evaluation reference when that fact is unavailable.
+
+The provider-schema contract intentionally excludes `minItems`, `maxItems`, and
+`uniqueItems`, so adding those keywords would change the approved strict schema
+subset and can introduce provider compatibility risk. The smallest supported
+correction is therefore a new prompt version that explicitly states the
+existing evidence cardinality, uniqueness, and availability rules. That change
+must be separately approved and verified with fake outputs before another
+actual reliability probe. The current probe made no prompt or schema change.
+
+Concurrency 2 showed promising latency and throughput in four calls, but the
+sample is too small and concurrency 4 failed the response contract. Production
+provider concurrency therefore remains 1. Hikari remains 10.
 
 Compact evidence is stored at
 `docs/v2/fixtures/pd-187-validation-diagnostics-summary-v1.json`. Portfolio,

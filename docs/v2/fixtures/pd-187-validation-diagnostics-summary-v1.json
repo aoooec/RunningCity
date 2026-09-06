@@ -70,38 +70,74 @@
     "log_canary_non_exposure": "PASS",
     "base_and_local_profile_activation": "PASS"
   },
-  "next_actual_probe_requires_direct_approval": {
+  "approved_actual_probe": {
+    "artifact_sha256": "633515b67e8410e9724519d78330c1f68264ac88bb8e1272ee43328b7d48be19",
+    "commit": "1d8e8818b39858e994406312b2f816118b66b3bf",
     "model": "gpt-5.4-mini-2026-03-17",
     "maximum_calls": 12,
+    "provider_calls": 12,
     "retries": 0,
     "stages": [
       {
         "name": "SEQUENTIAL_RELIABILITY_GATE",
         "provider_concurrency": 1,
-        "calls": 4
+        "calls": 4,
+        "successes": 4,
+        "validation_failures": 0,
+        "elapsed_ms": 8548,
+        "throughput_requests_per_second": 0.4679457183,
+        "latency_p50_ms": 2088,
+        "latency_p95_ms": 2801,
+        "successful_response_tokens": 2779
       },
       {
         "name": "CONCURRENCY_2_COMPARISON",
         "provider_concurrency": 2,
         "calls": 4,
-        "requires_previous_stage_pass": true
+        "requires_previous_stage_pass": true,
+        "successes": 4,
+        "validation_failures": 0,
+        "elapsed_ms": 3572,
+        "throughput_requests_per_second": 1.1198208287,
+        "latency_p50_ms": 1720,
+        "latency_p95_ms": 1852,
+        "successful_response_tokens": 2787
       },
       {
         "name": "CONCURRENCY_4_COMPARISON",
         "provider_concurrency": 4,
         "calls": 4,
-        "requires_previous_stage_pass": true
+        "requires_previous_stage_pass": true,
+        "successes": 3,
+        "validation_failures": 1,
+        "validation_detail": "OUTPUT_EVIDENCE",
+        "elapsed_ms": 3651,
+        "successful_throughput_requests_per_second": 0.8216926869,
+        "latency_p50_ms": 1641,
+        "latency_p95_ms": 3650,
+        "successful_response_tokens": 2038
       }
     ],
-    "stage_pass": "ALL_CALLS_SCHEMA_AND_DOMAIN_VALID_WITH_NO_OPERATIONAL_ERROR",
-    "stop_on": [
-      "VALIDATION_DETAIL",
-      "HTTP_429",
-      "HTTP_5XX",
-      "TIMEOUT",
-      "UNEXPECTED_ERROR",
-      "COST_RISK"
-    ],
-    "raw_prompt_or_response_retention": false
+    "successful_calls": 11,
+    "validation_failures": 1,
+    "http_429": 0,
+    "http_5xx": 0,
+    "timeouts": 0,
+    "unexpected_errors": 0,
+    "successful_response_tokens": 7604,
+    "failed_call_usage_known": false,
+    "raw_prompt_or_response_retention": false,
+    "credential_or_authorization_pattern_found_in_artifacts": false,
+    "decision": "FAILED_FINAL_STAGE_KEEP_PRODUCTION_CONCURRENCY_1"
+  },
+  "output_evidence_contract_diagnosis": {
+    "prompt_explicitly_requires_one_to_three_distinct_refs": false,
+    "schema_enforces_allowed_enum": true,
+    "schema_enforces_cardinality_or_uniqueness": false,
+    "domain_requires_one_to_three_unique_available_refs": true,
+    "exact_failed_subcondition_observed": false,
+    "contract_gap_confirmed": true,
+    "recommended_next_change": "PROMPT_VERSION_BUMP_WITH_EXPLICIT_EVIDENCE_CARDINALITY_UNIQUENESS_AND_AVAILABILITY_RULES",
+    "prompt_or_schema_changed_in_this_probe": false
   }
 }
