@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "dataset": "PD187-VALIDATION-DIAGNOSTICS-SUMMARY-V1",
+  "status": "HISTORICAL_EVIDENCE_CARDINALITY_SUPERSEDED_BY_RUN_COACHING_PROMPT_V4",
   "source_head": "7c9a13de772d9918b2fe80fd8ae477b380a863ff",
   "external_api_calls": 0,
   "production_traffic": false,

@@ -1,5 +1,6 @@
 {
   "contract": "PD-187-EVIDENCE-PROMPT-V3",
+  "status": "SUPERSEDED_BY_RUN_COACHING_PROMPT_V4",
   "exact_base": "898c0ded68d54117e2462335779a9bad2a267271",
   "prompt": {
     "current_input_schema": "2",

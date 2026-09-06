@@ -1,5 +1,9 @@
 # PD-187 private validation diagnostics evidence
 
+> Historical diagnostic record: the later fixed maximum of three evidence
+> references was superseded by `RUN_COACHING_PROMPT_V4`; see
+> `pd-187-evidence-prompt-v4-evidence.md`.
+
 ## Outcome
 
 The prior actual-provider probe retained only `VALIDATION_DOMAIN`. That coarse

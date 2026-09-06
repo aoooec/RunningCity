@@ -1,0 +1,61 @@
+{
+  "contract": "PD-187-EVIDENCE-PROMPT-V4",
+  "exact_base": "cbae6aac2725985de81e93eacccbfcbaf487286b",
+  "prompt": {
+    "current_input_schema": "2",
+    "version": "RUN_COACHING_PROMPT_V4",
+    "historical_audit_versions_retained": [
+      "RUN_COACHING_PROMPT_V1",
+      "RUN_COACHING_PROMPT_V2",
+      "RUN_COACHING_PROMPT_V3"
+    ],
+    "requires_available_only": true,
+    "minimum_refs": 1,
+    "fixed_maximum_refs": null,
+    "requires_distinct_refs_per_array": true,
+    "requires_content_dependency": true,
+    "requires_all_available_refs": false,
+    "report_and_proposal_independent": true
+  },
+  "availability_policy": {
+    "shared_by_projection_and_domain": true,
+    "deterministic_order": [
+      "CURRENT_DISTANCE_OUTCOME",
+      "TERMINAL_REFLECTION",
+      "PRIOR_DISTANCE_ANCHOR",
+      "PRIOR_MISSION_EVALUATION"
+    ]
+  },
+  "provider_schema": {
+    "changed": false,
+    "proposal_sha256": "6a77c6f5e61fd2b84c4b9076260cfc13b5fba7b2c4731e95a92aa3d98f31ecb6",
+    "report_only_sha256": "f247a3a86a7445962e20897765ba58b14ee4fee9a43d67dd9ad0fec8d9c43631"
+  },
+  "contract_matrix": {
+    "all_unique_nonempty_subsets_for_availability_sizes_1_2_3_4": "PASS",
+    "all_four_report_only": "PASS",
+    "all_four_proposal_report_and_proposal": "PASS",
+    "zero": "OUTPUT_EVIDENCE",
+    "duplicate": "OUTPUT_EVIDENCE",
+    "unavailable_or_global_only": "OUTPUT_EVIDENCE",
+    "projection_validator_allowlist_parity": "PASS"
+  },
+  "validation": {
+    "focused": {"tests": 25, "failures": 0, "errors": 0},
+    "disposable_database": {"tests": 103, "failures": 0, "errors": 0},
+    "full_backend": {
+      "discovered": 334,
+      "executed": 225,
+      "conditional_skips": 109,
+      "failures": 0,
+      "errors": 0
+    },
+    "ai_recovery_contract": {
+      "status": "PASS",
+      "evidence_path": ".evidence/raw/RCV2-AI-RECOVERY-001/20260906T091100Z-cf446f5b"
+    }
+  },
+  "actual_openai_calls": 0,
+  "implementation_commit": "bb73358",
+  "test_commit": "70a0622"
+}

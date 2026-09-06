@@ -1,5 +1,8 @@
 # PD-187 evidence-bounded prompt V3 evidence
 
+> Historical record: V3's fixed maximum of three references was superseded by
+> `RUN_COACHING_PROMPT_V4`; see `pd-187-evidence-prompt-v4-evidence.md`.
+
 ## Outcome
 
 The `OUTPUT_EVIDENCE` result from the approved 12-call probe exposed a contract
