@@ -1,10 +1,10 @@
 # RunningCity V2 Product Brief
 
-Status: planned; implementation and validation are incomplete
+Status: distance-only first completion accepted; production rollout remains separate
 Scope: post-run coaching loop
-Related work items: `RCV2-01` V1 behavior baseline, `RCV2-03` coaching-input contract, and `RCV2-04` public-data policy
+Related work items: `RCV2-01` V1 behavior baseline, `RCV2-03` coaching-input contract, `RCV2-04` public-data policy, and `RCV2-43/45` deterministic browser evidence
 
-Unless a section is explicitly labeled as the existing V1 product, this document defines planned V2 behavior and completion gates. It does not claim that those behaviors are already implemented or validated.
+Section 5 describes the longer-term V2 direction. Section 6 and the first-completion gate describe the accepted, implemented distance-only slice. Deferred extensions remain explicit and are not claimed as implemented, validated, deployed, or device-tested.
 
 ## 1. Purpose
 
@@ -108,28 +108,25 @@ After a run, the user can record:
 
 The server waits for 30 minutes from a persisted `reflection_wait_started_at`. Closing the app does not mean skip. The terminal reason is one of `SUBMITTED`, `SKIPPED_BY_USER`, or `TIMED_OUT`.
 
-A reflection submitted or edited after the terminal decision is retained. It does not silently regenerate a report that has already started or completed. In the first slice, at most the single latest eligible late-reflection version is carried into a later coaching input under a versioned selection contract; retaining other versions does not guarantee that the AI will use them.
+A reflection submitted or edited after the terminal decision is retained. It does not silently regenerate a report that has already started or completed. The distance-only first completion does not carry a late reflection into a later coaching input. A versioned carryover selection contract remains a follow-up extension so retained history cannot silently alter an already frozen cycle.
 
 ### 6.3 Versioned analysis snapshot
 
-The first slice derives and records:
+The first completion derives and records:
 
 - distance;
-- duration;
-- average pace derived from distance and duration;
 - metric-level provenance, quality, and reason;
 - schema and calculator versions.
 
-Average pace is analysis and display context only. The first mission catalog allows distance and total session duration. A mission has one condition or at most two `AND` conditions:
+Duration and average pace remain run-result and history display facts when measured, but are not coaching capability or mission inputs in this completion. The first mission catalog has exactly one condition:
 
 - `distance >= target`;
-- `duration >= target`.
 
-`OR`, upper-time limits, segment search, and “N km within M minutes” are not supported in the first slice.
+Duration missions, `AND`, `OR`, upper-time limits, segment search, and “N km within M minutes” are follow-up extensions.
 
 ### 6.4 Server-bounded target range
 
-The server calculates a versioned distance and duration range rather than a list of mission candidates. The range is based on verified current and recent performance, reflection, eligible prior evaluation, data quality, and a versioned policy.
+The server calculates a versioned distance range rather than a list of mission candidates. The range is based on verified current and recent distance, reflection, eligible prior evaluation, data quality, and a versioned policy.
 
 The previous AI proposal is never used as the capability baseline. The range is constrained by:
 
@@ -142,11 +139,7 @@ Reflection is one bounded input to the range policy, never a direct instruction 
 
 Exact numerical limits are approved in a small policy-fixture checkpoint before the range policy is implemented. They are not guessed in this brief and are not presented as medical safety guarantees.
 
-Profile distance and duration goals are synchronization context, not capability evidence or a hard safety boundary. Duration means minimum total running time, not a finish-time or pace target.
-The canonical duration source may be pause-aware active time or wall-clock time;
-RCV2-11 must select and version that rule with fixtures before implementation.
-This brief fixes seconds and lower-bound mission semantics, not that source
-choice.
+Profile goals are excluded from capability calculation and from the distance-only decision transaction. Profile-goal synchronization and the canonical source for a future minimum-duration mission require separately versioned contracts before implementation.
 
 ### 6.5 Durable AI boundary
 
@@ -175,29 +168,29 @@ The immutable `ProposalDecision.type` is `ACCEPT`, `MAINTAIN`, or `REJECT`. Acce
 
 If the maintained mission is still active, it stays active. If the frozen source mission is complete, a new mission with the same accepted criteria is created and linked to the source; the completed history is never reopened.
 
-The source mission, criteria version and hash, and profile-goal version are frozen with the proposal. A stale or no-longer-allowed source fails closed instead of selecting a different “latest mission” when the button is pressed.
+The source mission and its criteria version and hash are frozen with the proposal. A stale or no-longer-allowed source fails closed instead of selecting a different “latest mission” when the button is pressed.
 
 Maintaining or rejecting does not regenerate from the same run. A later eligible
 run supplies new evidence for another coaching cycle. No timeout, missing action,
 or report-only result silently maintains or recreates a mission.
 
-### 6.7 Profile goal synchronization
+### 6.7 Deferred profile goal synchronization
 
-Distance and minimum-duration profile goals are separate from the active mission. When an accepted or maintained mission is above a profile goal, the client asks whether to synchronize the affected metric.
+Profile goals are separate from the active coaching mission. The distance-only first completion does not read or mutate them during accept or maintain.
 
-The user may synchronize distance, duration, both, or neither. No profile goal changes automatically. The proposal decision, mission transition, and any selected profile synchronization are applied with one idempotent transaction so that a partial result cannot silently remain.
+A follow-up may let the user synchronize distance, duration, both, or neither. It must keep synchronization explicit and apply any selected profile mutation with the mission transition in one idempotent transaction. No profile goal may change automatically.
 
-The existing product stores a distance goal only. The V2 migration will add nullable duration-goal storage so existing users remain unset until they explicitly choose a value; no value is fabricated during migration.
+That extension first needs an approved profile-version and nullable duration-goal storage contract; existing users must remain unset until they explicitly choose a value, with no fabricated migration value.
 
 ### 6.8 Mission lifecycle and evaluation
 
-There is at most one active coaching mission per user. A mission is not automatically replaced or expired. Its only terminal lifecycle states are `COMPLETED`, `REPLACED`, and `CANCELLED`.
+There is at most one active coaching mission per user. A mission is not automatically replaced or expired. The first completion produces `COMPLETED` and `REPLACED` terminal transitions. `CANCELLED` remains a reserved lifecycle state, but no user-facing active-coaching-mission cancel action is included in this completion.
 
 - `MET` transitions the active mission to `COMPLETED`.
 - `NOT_MET` leaves it active.
 - `UNVERIFIABLE` leaves it active and explains why the session could not be used.
 - explicit replacement transitions the old mission to `REPLACED`;
-- explicit cancellation transitions it to `CANCELLED`.
+- a future explicit cancellation action may transition it to `CANCELLED` under a separately approved owner/idempotency contract.
 
 Only a finalized `NORMAL + PHONE + CREATE_THEN_FINISH` session that started
 after mission activation is eligible in the first slice. A late upload of an
@@ -231,7 +224,7 @@ The V2 implementation and its completion evidence must satisfy all of the follow
 1. Core run, GPS, and existing reward persistence do not roll back because analysis, reflection, AI, or coaching post-processing fails.
 2. AI only proposes within a server-computed, versioned range; the server validates and evaluates.
 3. The same accepted criteria, analysis snapshot, and evaluator version produce the same result.
-4. User decisions and profile-goal synchronization are explicit and idempotent.
+4. Accept, maintain, and reject decisions are explicit and idempotent.
 5. A new proposal never silently replaces an active mission.
 6. There is at most one active coaching mission per user.
 7. `NOT_MET` and `UNVERIFIABLE` do not end the active mission.
@@ -242,6 +235,10 @@ The V2 implementation and its completion evidence must satisfy all of the follow
 
 ## 9. Deferred after the first slice
 
+- minimum-duration missions, including a versioned canonical duration source;
+- distance or duration profile-goal synchronization and profile versioning;
+- a user-facing active coaching mission cancel action;
+- versioned late-reflection carryover into a later coaching input;
 - pace, cadence, or heart-rate mission conditions;
 - pace and cadence stability from raw time-series data;
 - formal cadence and heart-rate cross-validation as coaching context;
@@ -270,13 +267,13 @@ Deferred work is reconsidered from first-slice evidence. It is not silently trea
 
 ## 11. Completion boundaries
 
-### First vertical slice complete
+### Distance-only first completion
 
-The slice is complete only when both the deterministic product flow and the selected AI configuration are verified. The end-to-end state flow uses the real client surface and backend with synthetic fixtures and a deterministic fake AI adapter. Automated tests reproduce:
+The accepted first completion is the distance-only product flow. Its end-to-end state flow uses the real client surface and backend with synthetic fixtures and a deterministic fake AI adapter. Automated tests reproduce:
 
 - reflection submit, skip, and timeout;
 - report-only and proposal success;
-- accept, maintain, reject, replace, and cancel decisions;
+- accept, maintain, reject, and replace decisions;
 - deterministic `MET`, `NOT_MET`, and `UNVERIFIABLE` outcomes;
 - duplicate requests, retryable failures, final validation failures, and restart recovery;
 - the declared mode/device/ingestion-route completion compatibility fixtures;
@@ -284,7 +281,7 @@ The slice is complete only when both the deterministic product flow and the sele
 - failure isolation across the core completion, coaching job, validation, and evaluation boundaries;
 - the client and backend state flow without depending on a live provider.
 
-Separately, one selected provider, model, and prompt configuration must run against a fixed privacy-safe regression set and satisfy contract and safety criteria that were approved before execution.
+Separately recorded provider/model/prompt regression evidence may qualify a selected AI configuration, but it does not prove production wiring, deployment, credentials, or device behavior. Those rollout checks remain outside this completion.
 
 This is not the declaration that all V2 public evidence is complete.
 
@@ -295,8 +292,9 @@ Public completion additionally requires reproducible setup, architecture and sta
 ## 12. Known limitations at draft time
 
 - Numerical metric tolerances, range caps, provider timeouts, retry counts, and evaluation thresholds are deliberately owned by versioned pre-code or pre-execution checkpoints rather than this product brief.
-- The provider, model, prompt version, and their regression criteria have not yet been selected or validated; first-slice completion requires that separate recorded evaluation.
-- The first slice is designed to use a local/test current-user adapter. Without a trusted production identity adapter, new owner-facing V2 APIs must remain unavailable or fail closed; the slice does not claim production authentication is complete.
+- Production Spring AI wiring, credential availability, security audit, deployment, and canary behavior are not claimed by the deterministic completion evidence.
 - Physical-device behavior after V2 changes remains unverified until a separate hardware smoke test is run.
 - The first slice evaluates only finalized
   `NORMAL + PHONE + CREATE_THEN_FINISH` sessions in the coaching loop.
+- Duration missions, profile-goal synchronization, active coaching mission
+  cancellation, and late-reflection carryover remain explicit follow-up work.
