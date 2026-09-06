@@ -70,7 +70,7 @@ class CoachingProviderRequestProjectorTest {
         CoachingProviderRequestV1 projected = projector.project(schemaTwo);
         String request = new String(projected.utf8(), StandardCharsets.UTF_8);
         assertEquals("2", projected.schemaVersion());
-        assertEquals("RUN_COACHING_PROMPT_V4", projected.promptVersion());
+        assertEquals("RUN_COACHING_PROMPT_V5", projected.promptVersion());
         assertTrue(request.contains("\"prior_evaluation\":{"));
         assertTrue(request.contains("\"outcome\":\"MET\""));
         assertTrue(request.contains("\"target_metres\":5000"));
@@ -84,6 +84,11 @@ class CoachingProviderRequestProjectorTest {
         assertTrue(request.contains("All available values may be used"));
         assertTrue(request.contains("global schema enum"));
         assertTrue(request.contains("Validate report.evidence_refs and proposal.evidence_refs independently"));
+        assertTrue(request.contains("natural Korean addressed directly to a runner"));
+        assertTrue(request.contains("next target is an AI suggestion based on this run"));
+        assertTrue(request.contains("If no prior record is supplied, refer only to this run"));
+        assertTrue(request.contains("Never expose bounds, grid, validation, implementation, or testing mechanics"));
+        assertTrue(request.contains("서버, 허용 범위, 허용범위, 하한, 검증용, 결정론적, 스키마"));
         assertNotEquals(projector.project(legacy).sha256(), projected.sha256());
         assertForbiddenAbsent(request);
     }
@@ -105,7 +110,7 @@ class CoachingProviderRequestProjectorTest {
         CoachingProviderRequestV1 projected = projector.project(schemaTwo);
         String request = new String(projected.utf8(), StandardCharsets.UTF_8);
 
-        assertEquals("RUN_COACHING_PROMPT_V4", projected.promptVersion());
+        assertEquals("RUN_COACHING_PROMPT_V5", projected.promptVersion());
         assertTrue(request.contains("\"available_evidence_refs\":[\"CURRENT_DISTANCE_OUTCOME\",\"TERMINAL_REFLECTION\"]"));
         assertFalse(request.contains("PRIOR_DISTANCE_ANCHOR"));
         assertFalse(request.contains("PRIOR_MISSION_EVALUATION"));
@@ -139,7 +144,8 @@ class CoachingProviderRequestProjectorTest {
                 new String[]{"1", "RUN_COACHING_PROMPT_V1"},
                 new String[]{"2", "RUN_COACHING_PROMPT_V2"},
                 new String[]{"2", "RUN_COACHING_PROMPT_V3"},
-                new String[]{"2", "RUN_COACHING_PROMPT_V4"}
+                new String[]{"2", "RUN_COACHING_PROMPT_V4"},
+                new String[]{"2", "RUN_COACHING_PROMPT_V5"}
         )) {
             assertEquals(pair[1], new CoachingProviderRequestV1(
                     pair[1], pair[0], bytes, digest

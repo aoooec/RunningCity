@@ -5,13 +5,22 @@ import com.runningcity.report.coaching.evidence.CoachingEvidenceAvailability;
 import com.runningcity.report.coaching.input.RunCoachingInputV1;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 import static com.runningcity.report.coaching.output.CoachingOutputValidationException.ErrorCode;
 
 public final class CoachingOutputDomainValidator {
     private static final int REPORT_TEXT_MAX_CODE_POINTS = 400;
     private static final int PROPOSAL_REASON_MAX_CODE_POINTS = 160;
+    private static final List<String> INTERNAL_KOREAN_TERMS = List.of(
+            "서버", "허용 범위", "허용범위", "하한", "검증용", "결정론적", "스키마"
+    );
+    private static final Pattern INTERNAL_ENGLISH_TERMS = Pattern.compile(
+            "(?<![\\p{L}\\p{N}_])(?:server|schema|evidence|refs?|allowlist|deterministic|tests?|testing|lower\\s+bound|allowed\\s+range)(?![\\p{L}\\p{N}_])",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE
+    );
 
     public ValidatedCoachingOutputV1 validate(
             RunCoachingInputV1 input,
@@ -107,10 +116,17 @@ public final class CoachingOutputDomainValidator {
         }
         String trimmed = value.strip();
         if (trimmed.isEmpty() || trimmed.codePointCount(0, trimmed.length()) > maximumCodePoints
-                || trimmed.codePoints().anyMatch(Character::isISOControl)) {
+                || trimmed.codePoints().anyMatch(Character::isISOControl)
+                || containsInternalCopy(trimmed)) {
             throw failure(ErrorCode.VALIDATION_OUTPUT_TEXT);
         }
         return trimmed;
+    }
+
+    private boolean containsInternalCopy(String value) {
+        String normalized = value.toLowerCase(Locale.ROOT);
+        return INTERNAL_KOREAN_TERMS.stream().anyMatch(normalized::contains)
+                || INTERNAL_ENGLISH_TERMS.matcher(normalized).find();
     }
 
     private CoachingOutputValidationException failure(ErrorCode code) {

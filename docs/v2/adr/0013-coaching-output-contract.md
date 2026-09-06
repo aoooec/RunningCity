@@ -70,6 +70,11 @@ contain 1..400 Unicode code points for `report.text` or 1..160 for
 `proposal.reason`; control characters are rejected. This contract does not
 claim full natural-language medical or factual safety.
 
+The accepted consumer-copy refinement is defined by
+[ADR 0018](./0018-consumer-facing-coaching-copy.md). Current outputs also fail
+closed when `report.text` or `proposal.reason` exposes the enumerated internal
+or testing vocabulary.
+
 The checked-in schema is a structural superset: it owns exact object keys,
 required fields, JSON types, enum values, and collection shape. The strict raw
 parser and frozen-input domain validator deliberately add transport lexical and

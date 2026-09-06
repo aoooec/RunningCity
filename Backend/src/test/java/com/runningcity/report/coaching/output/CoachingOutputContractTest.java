@@ -204,6 +204,40 @@ class CoachingOutputContractTest {
     }
 
     @Test
+    void domainRejectsInternalAndTestingLanguageFromConsumerCopy() {
+        RunCoachingInputV1 envelope = envelopeInput(5_000L, 5_500L, false);
+        for (String forbidden : List.of(
+                "서버가 정한 목표예요",
+                "허용 범위 안의 목표예요",
+                "하한 목표예요",
+                "검증용 문장입니다",
+                "결정론적 결과입니다",
+                "스키마에 맞는 결과예요",
+                "schema valid",
+                "evidence ref selected",
+                "allowlist matched",
+                "server approved",
+                "deterministic test output"
+        )) {
+            assertDomainFailure(envelope, proposal(5_000L).replace(
+                    "\"reason\":\"range reason\"", "\"reason\":\"" + forbidden + "\""
+            ), ErrorCode.VALIDATION_OUTPUT_TEXT);
+        }
+
+        ValidatedCoachingOutputV1 accepted = validator.validate(
+                envelope,
+                parse(proposal(5_000L).replace(
+                        "\"reason\":\"range reason\"",
+                        "\"reason\":\"이번 달리기와 최근 기록을 바탕으로 AI가 제안하는 다음 목표예요.\""
+                ))
+        );
+        assertEquals(
+                "이번 달리기와 최근 기록을 바탕으로 AI가 제안하는 다음 목표예요.",
+                accepted.output().proposal().reason()
+        );
+    }
+
+    @Test
     void outputContractProductionSourcesStayProviderAndPersistenceFree() throws Exception {
         Path root = Path.of("..");
         String parserSource = Files.readString(root.resolve(

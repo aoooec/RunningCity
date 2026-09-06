@@ -16,16 +16,18 @@ public final class CoachingProviderRequestProjector {
     private static final String LEGACY_INSTRUCTION = "Return exactly one Korean RUN_COACHING_RESULT v1 JSON object matching the selected provider schema. Use only supplied facts and allowlisted evidence_refs. For PROPOSAL, obey the server direction, inclusive bounds, and target grid; for REPORT_ONLY, do not propose a target. Do not infer medical or injury advice. Do not add facts.";
     private static final String EVIDENCE_AVAILABLE_INSTRUCTION = LEGACY_INSTRUCTION
             + " For every evidence_refs array, including report.evidence_refs and proposal.evidence_refs when present: include at least 1 value; do not repeat a value within that array; and select only values actually present in available_evidence_refs. Select only evidence that the specific report or proposal content actually depends on, and do not include a value merely because it is available. All available values may be used when that content genuinely depends on each one. A value is forbidden when it is absent from available_evidence_refs even if the global schema enum allows it. Validate report.evidence_refs and proposal.evidence_refs independently against all of these rules.";
+    private static final String CONSUMER_COPY_INSTRUCTION = EVIDENCE_AVAILABLE_INSTRUCTION
+            + " Write report.text and proposal.reason, when present, as natural Korean addressed directly to a runner. For proposal.reason, clearly state that the next target is an AI suggestion based on this run and only the eligible prior running records that are actually supplied. If no prior record is supplied, refer only to this run. Never expose bounds, grid, validation, implementation, or testing mechanics in those fields. Never use these terms in those fields: 서버, 허용 범위, 허용범위, 하한, 검증용, 결정론적, 스키마, schema, evidence, ref, refs, allowlist, server, deterministic, test, testing. Keep the tone supportive, concise, factual, and non-medical.";
 
     public CoachingProviderRequestV1 project(RunCoachingInputV1 input) {
         Objects.requireNonNull(input, "input");
         String json = projectionJson(input);
         boolean current = input.schemaVersion() == RunCoachingInputV1.SCHEMA_VERSION;
-        String instruction = current ? EVIDENCE_AVAILABLE_INSTRUCTION : LEGACY_INSTRUCTION;
+        String instruction = current ? CONSUMER_COPY_INSTRUCTION : LEGACY_INSTRUCTION;
         byte[] bytes = (instruction + "\n" + json).getBytes(StandardCharsets.UTF_8);
         return new CoachingProviderRequestV1(
                 current
-                        ? CoachingProviderRequestV1.PROMPT_VERSION_4
+                        ? CoachingProviderRequestV1.PROMPT_VERSION_5
                         : CoachingProviderRequestV1.PROMPT_VERSION,
                 Integer.toString(input.schemaVersion()),
                 bytes,

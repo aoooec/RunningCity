@@ -134,7 +134,8 @@ class CoachingInputDatabaseTest {
                     "RUN_COACHING_PROMPT_V1",
                     "RUN_COACHING_PROMPT_V2",
                     "RUN_COACHING_PROMPT_V3",
-                    "RUN_COACHING_PROMPT_V4"
+                    "RUN_COACHING_PROMPT_V4",
+                    "RUN_COACHING_PROMPT_V5"
             )) {
                 assertTrue(definition.contains(promptVersion));
             }
@@ -1031,7 +1032,7 @@ class CoachingInputDatabaseTest {
             String storedHash = fixture.jdbc.sql("SELECT provider_request_sha256 FROM ai_generation_attempt WHERE job_id=(SELECT job_id FROM ai_generation_job WHERE session_id=:session)")
                     .param("session", source.currentSessionId()).query(String.class).single();
             assertEquals(sha256(outbound[0]), storedHash);
-            assertEquals("RUN_COACHING_PROMPT_V4", fixture.scalarString("""
+            assertEquals("RUN_COACHING_PROMPT_V5", fixture.scalarString("""
                     SELECT provider_prompt_version FROM ai_generation_attempt
                     WHERE job_id=(SELECT job_id FROM ai_generation_job
                                   WHERE session_id=:session)
@@ -1184,7 +1185,7 @@ class CoachingInputDatabaseTest {
                     JOIN ai_generation_job job ON job.job_id=attempt.job_id
                     WHERE job.session_id=:session
                     """, source.currentSessionId()));
-            assertEquals("RUN_COACHING_PROMPT_V4", fixture.scalarString("""
+            assertEquals("RUN_COACHING_PROMPT_V5", fixture.scalarString("""
                     SELECT attempt.provider_prompt_version
                     FROM ai_generation_attempt attempt
                     JOIN ai_generation_job job ON job.job_id=attempt.job_id

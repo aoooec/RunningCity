@@ -16,6 +16,7 @@ public record CoachingProviderRequestV1(
     public static final String PROMPT_VERSION_2 = "RUN_COACHING_PROMPT_V2";
     public static final String PROMPT_VERSION_3 = "RUN_COACHING_PROMPT_V3";
     public static final String PROMPT_VERSION_4 = "RUN_COACHING_PROMPT_V4";
+    public static final String PROMPT_VERSION_5 = "RUN_COACHING_PROMPT_V5";
 
     public CoachingProviderRequestV1 {
         boolean v1 = PROMPT_VERSION.equals(promptVersion) && SCHEMA_VERSION.equals(schemaVersion);
@@ -25,7 +26,9 @@ public record CoachingProviderRequestV1(
                 && SCHEMA_VERSION_2.equals(schemaVersion);
         boolean v4 = PROMPT_VERSION_4.equals(promptVersion)
                 && SCHEMA_VERSION_2.equals(schemaVersion);
-        if (!v1 && !v2 && !v3 && !v4) {
+        boolean v5 = PROMPT_VERSION_5.equals(promptVersion)
+                && SCHEMA_VERSION_2.equals(schemaVersion);
+        if (!v1 && !v2 && !v3 && !v4 && !v5) {
             throw new IllegalArgumentException("unsupported coaching provider request contract");
         }
         utf8 = Objects.requireNonNull(utf8, "utf8").clone();

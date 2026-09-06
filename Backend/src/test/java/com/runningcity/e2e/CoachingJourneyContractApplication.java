@@ -113,7 +113,16 @@ public final class CoachingJourneyContractApplication {
 
             String evidence = input.path("available_evidence_refs").get(0).textValue();
             ObjectNode report = root.putObject("report");
-            report.put("text", "검증용 러닝 기록을 바탕으로 만든 결정론적 코칭 요약입니다.");
+            boolean hasPriorRecord = false;
+            for (JsonNode value : input.path("available_evidence_refs")) {
+                if (value.asText().startsWith("PRIOR_")) {
+                    hasPriorRecord = true;
+                    break;
+                }
+            }
+            report.put("text", hasPriorRecord
+                    ? "이번 달리기와 최근 기록을 바탕으로 다음 목표를 준비했어요."
+                    : "이번 달리기 기록을 바탕으로 다음 목표를 준비했어요.");
             report.putArray("evidence_refs").add(evidence);
 
             if ("PROPOSAL".equals(branch)) {
@@ -124,7 +133,9 @@ public final class CoachingJourneyContractApplication {
                 proposal.put("operator", "GTE");
                 proposal.put("unit", "METRES");
                 proposal.put("target_metres", target);
-                proposal.put("reason", "서버가 계산한 허용 범위의 하한 목표입니다.");
+                proposal.put("reason", hasPriorRecord
+                        ? "이번 달리기와 최근 기록을 바탕으로 AI가 제안하는 다음 목표예요."
+                        : "이번 달리기를 바탕으로 AI가 제안하는 다음 목표예요.");
                 ArrayNode proposalEvidence = proposal.putArray("evidence_refs");
                 proposalEvidence.add(evidence);
             }
