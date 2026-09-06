@@ -8,15 +8,25 @@ RunningCity는 달리기 기록을 게임 경험과 연결하는 모바일 WebVi
 > 이 저장소 문서는 구현 및 로컬 결정론적 검증 결과를 설명합니다. 운영 배포,
 > 실제 사용자 트래픽, 실기기 검증을 주장하지 않습니다.
 
-## 문제 → 설계 → 결과
+## 서비스 전체 개요
 
-| 문제 | 설계 | 검증된 결과 |
-| --- | --- | --- |
-| 중복 finish나 재전송이 러닝 결과를 바꿀 수 있음 | terminal fingerprint와 owner 조건으로 최종 상태를 고정 | 동일 payload는 200 no-op, 다른 payload는 충돌로 차단 |
-| AI 처리 지연·실패가 HTTP 요청과 사용자 기록을 붙잡을 수 있음 | immutable input, DB 작업, after-commit dispatch, lease와 제한 재시도 | 재시작 복구와 중복 결과 방지를 포함한 비동기 처리 |
-| GPS가 없을 때 0km나 합성 경로가 실제 기록처럼 보일 수 있음 | 거리·경로·페이스를 nullable 측정값으로 유지 | 러닝은 정상 종료하고 미션은 `UNVERIFIABLE / DISTANCE_MISSING` |
-| 자동 코칭이 사용자의 목표를 임의로 바꿀 수 있음 | 보고와 제안을 분리하고 accept/maintain/reject를 명시 | 사용자 결정 전에는 활성 목표가 바뀌지 않음 |
-| 처리량 조정이 무제한 호출과 비용 증가로 이어질 수 있음 | provider concurrency 기본 2, 동일 크기 bounded queue, 분리된 대기/API timeout | 환경변수 override를 유지하면서 backpressure·retry·lease 보호장치 보존 |
+RunningCity는 **게임형 동기부여와 기록에 근거한 다음 목표가 필요한 러너**를 위한
+서비스입니다. 현재 코드, 기존 UI 자산, WebView 카탈로그에서 확인되는 전체 영역은
+다음과 같습니다.
+
+| 영역 | 확인된 경험 |
+| --- | --- |
+| 러닝과 기록 | 실시간 러닝·일시정지, 측정값 보존, 월별 기록, 상세 기록과 경로 영역 |
+| 보상과 성장 | 러닝 보상, 경험치·레벨, 캐릭터 성장 UI |
+| 꾸미기 | 부티크·가챠, 캐릭터 꾸미기, 개인·친구 쇼룸 |
+| 소셜 | 친구 랭킹, 친구 요청·수락 화면 |
+| 기존 미션 | 지역 진입/결과, 일일·주간 미션과 보상 화면 |
+| V2 거리 코칭 | 러닝 회고, 검증된 보고·거리 제안, 사용자 결정, 다음 러닝 평가 |
+
+V2는 이 전체 서비스에서 **러닝 종료 → 회고 → 코칭 결과 → 사용자 목표 결정 →
+다음 러닝의 거리 평가 → 기록 확인**을 하나의 복구 가능한 피드백 루프로
+연결했습니다. 첫 완료 범위는 거리 기준이며, GPS가 없으면 심박·시간·걸음으로
+성공을 추정하지 않습니다.
 
 ## 검증된 사용자 여정
 
@@ -26,7 +36,7 @@ RunningCity는 달리기 기록을 게임 경험과 연결하는 모바일 WebVi
 | 사용자 화면 | 다음 화면 |
 | --- | --- |
 | <img src="./docs/assets/user-journey/01-auth-landing.png" width="290" alt="인증 시작 화면"><br>**1. 시작** — 로그인 또는 가입으로 진입합니다. | <img src="./docs/assets/user-journey/02-running-active.png" width="290" alt="러닝 진행 화면"><br>**2. 러닝** — 수집된 걸음·페이스·시간·거리만 표시합니다. |
-| <img src="./docs/assets/user-journey/03-reflection.png" width="290" alt="러닝 회고 입력 화면"><br>**3. 회고** — 체감 난이도와 만족도를 저장하거나 건너뜁니다. | <img src="./docs/assets/user-journey/04-coaching-proposal.png" width="290" alt="코칭 목표 제안 화면"><br>**4. 제안** — 검증된 기록에서 계산한 거리 목표를 수락하거나 거절합니다. |
+| <img src="./docs/assets/user-journey/03-reflection.png" width="290" alt="러닝 회고 입력 화면"><br>**3. 회고** — 체감 난이도와 만족도를 저장하거나 건너뜁니다. | <img src="./docs/assets/user-journey/04-coaching-proposal.png" width="290" alt="코칭 목표 제안 화면"><br>**4. 제안** — 이 대표 화면은 기존 목표 출처가 없어 수락 또는 거절합니다. 동결된 기존 미션이 입력에 있으면 수락 또는 현재 목표 유지를 선택합니다. |
 
 | 사용자 화면 | 다음 화면 |
 | --- | --- |
@@ -37,6 +47,16 @@ RunningCity는 달리기 기록을 게임 경험과 연결하는 모바일 WebVi
 [`output/playwright/.../index.html`](./docs/v2/rcv2-webview-catalog-evidence.md)에
 정리되어 있습니다. 전체 PNG 카탈로그는 Git에 넣지 않고 로컬 검수 산출물로만
 유지합니다.
+
+## 문제 → 설계 → 결과
+
+| 문제 | 설계 | 검증된 결과 |
+| --- | --- | --- |
+| 중복 finish나 재전송이 러닝 결과를 바꿀 수 있음 | terminal fingerprint와 owner 조건으로 최종 상태를 고정 | 동일 payload는 200 no-op, 다른 payload는 충돌로 차단 |
+| AI 처리 지연·실패가 HTTP 요청과 사용자 기록을 붙잡을 수 있음 | immutable input, DB 작업, after-commit dispatch, lease와 제한 재시도 | 재시작 복구와 중복 결과 방지를 포함한 비동기 처리 |
+| GPS가 없을 때 0km나 합성 경로가 실제 기록처럼 보일 수 있음 | 거리·경로·페이스를 nullable 측정값으로 유지 | 러닝은 정상 종료하고 미션은 `UNVERIFIABLE / DISTANCE_MISSING` |
+| 자동 코칭이 사용자의 목표를 임의로 바꿀 수 있음 | 보고와 제안을 분리하고 accept/maintain/reject를 명시 | 사용자 결정 전에는 활성 목표가 바뀌지 않음 |
+| 처리량 조정이 무제한 호출과 비용 증가로 이어질 수 있음 | provider concurrency 기본 2, 동일 크기 bounded queue, 분리된 대기/API timeout | 환경변수 override를 유지하면서 backpressure·retry·lease 보호장치 보존 |
 
 ## 구조
 
