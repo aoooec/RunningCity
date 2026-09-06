@@ -1,0 +1,92 @@
+{
+  "contract": "PD-187-EVIDENCE-PROMPT-V3",
+  "exact_base": "898c0ded68d54117e2462335779a9bad2a267271",
+  "prompt": {
+    "current_input_schema": "2",
+    "version": "RUN_COACHING_PROMPT_V3",
+    "legacy_schema_one_version": "RUN_COACHING_PROMPT_V1",
+    "historical_schema_two_v2_audit_retained": true,
+    "requires_available_only": true,
+    "minimum_refs": 1,
+    "maximum_refs": 3,
+    "requires_distinct_refs_per_array": true,
+    "report_and_proposal_independent": true
+  },
+  "provider_schema": {
+    "changed": false,
+    "proposal_sha256": "6a77c6f5e61fd2b84c4b9076260cfc13b5fba7b2c4731e95a92aa3d98f31ecb6",
+    "report_only_sha256": "f247a3a86a7445962e20897765ba58b14ee4fee9a43d67dd9ad0fec8d9c43631",
+    "forbidden_keywords_absent": true
+  },
+  "local_contract_matrix": {
+    "available_distinct_counts_one_two_three": "PASS",
+    "zero_four_duplicate": "OUTPUT_EVIDENCE",
+    "unavailable_prior_anchor": "OUTPUT_EVIDENCE",
+    "unavailable_prior_mission_evaluation": "OUTPUT_EVIDENCE",
+    "report_only_branch": "PASS",
+    "proposal_report_field": "PASS",
+    "proposal_proposal_field": "PASS"
+  },
+  "fake_provider": {
+    "v3_success_parser_domain_audit_persistence": "PASS",
+    "unavailable_evidence_db_detail": "OUTPUT_EVIDENCE",
+    "safe_warn_log": "PASS",
+    "failed_result_persisted": false
+  },
+  "validation": {
+    "focused": {
+      "tests": 20,
+      "failures": 0,
+      "errors": 0
+    },
+    "disposable_database": {
+      "tests": 102,
+      "failures": 0,
+      "errors": 0
+    },
+    "full_backend": {
+      "discovered": 329,
+      "executed": 221,
+      "conditional_skips": 108,
+      "failures": 0,
+      "errors": 0
+    },
+    "profile_and_log_safety": {
+      "tests": 8,
+      "failures": 0,
+      "errors": 0
+    },
+    "static_ai_recovery_contract": "PASS"
+  },
+  "actual_probe_plan": {
+    "executed": false,
+    "model": "gpt-5.4-mini-2026-03-17",
+    "retries": 0,
+    "hard_cap": 12,
+    "stages": [
+      {
+        "purpose": "PROMPT_RELIABILITY",
+        "concurrency": 1,
+        "calls": 4
+      },
+      {
+        "purpose": "CONCURRENCY_2_COMPARISON",
+        "concurrency": 2,
+        "calls": 4,
+        "requires_previous_stage_pass": true
+      },
+      {
+        "purpose": "CONCURRENCY_4_COMPARISON",
+        "concurrency": 4,
+        "calls": 4,
+        "requires_previous_stage_pass": true
+      }
+    ],
+    "stop_on_any_contract_or_operational_failure": true,
+    "raw_prompt_or_response_retention": false
+  },
+  "production_provider_concurrency": 1,
+  "hikari_maximum_pool_size": 10,
+  "implementation_commit": "f116c80",
+  "test_commit": "56a7bef"
+}
