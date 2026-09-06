@@ -62,7 +62,7 @@ export async function decideCoachingProposal(
 ): Promise<void> {
   await apiPost<ApiResponse<unknown>>(`/v2/sessions/${sessionId}/coaching/proposal/decision`, {
     type,
-    expectedActiveMissionId,
+    expectedActiveMissionId: type === "ACCEPT" ? expectedActiveMissionId : null,
     profileSync: "NONE",
   });
 }
