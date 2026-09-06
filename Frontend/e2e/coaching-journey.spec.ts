@@ -2,6 +2,7 @@ import {
   expect,
   test,
   type APIRequestContext,
+  type Locator,
   type Page,
   type Response,
 } from "@playwright/test";
@@ -346,6 +347,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic 5.0 km source-free run",
     "REFLECTION_WAITING",
     "The user can submit a reflection or explicitly skip it.",
+    page.getByRole("button", { name: "회고 저장" }),
   );
   await submitReflection(page);
   await expect(page.getByText("이번 달리기 기록을 바탕으로 다음 목표를 준비했어요."))
@@ -358,6 +360,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic source-free proposal",
     "SUCCEEDED_PROPOSAL",
     "The AI report, bounded mission proposal, Accept, and Reject actions are visible.",
+    page.getByRole("button", { name: "새 목표 수락" }),
   );
   await chooseProposal(page, "제안 거절");
 
@@ -372,6 +375,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic 5.1 km accepted proposal",
     "ACTIVE_MISSION",
     "The selected distance target is reflected as the current active mission.",
+    page.getByText(/현재 목표:/),
   );
 
   const retryable = await finishRun(page, 4_900, 2);
@@ -386,6 +390,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic retry-once provider failure",
     "FAILED_RETRYABLE_RETRY_ALLOWED",
     "A recoverable generation failure exposes the same-input retry action.",
+    page.getByRole("button", { name: "같은 기록으로 다시 시도" }),
   );
   await page.getByRole("button", { name: "같은 기록으로 다시 시도" }).click();
   await expect.poll(() => coachingStatus(request, retryable), { timeout: 12_000 })
@@ -398,6 +403,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic proposal whose frozen source mission is ACTIVE",
     "SUCCEEDED_PROPOSAL_WITH_SOURCE",
     "The source-aware proposal offers Accept and Maintain but not Reject.",
+    page.getByRole("button", { name: "현재 목표 유지" }),
   );
   if (screenshotEvidenceEnabled) {
     await page.route("**/coaching/proposal/decision", async (route) => {
@@ -416,6 +422,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
       "synthetic stale action response with the immutable result retained",
       "DECISION_CONFLICT_USER_ERROR",
       "A stale decision displays a recoverable public error without exposing internal audit data.",
+      page.getByRole("alert"),
     );
   }
   await chooseProposal(page, "현재 목표 유지");
@@ -436,6 +443,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic invalid provider output after reflection timeout",
     "FAILED_FINAL",
     "A final validation failure is user-visible without a retry action.",
+    finalFailure,
   );
 
   const restarted = await finishRun(page, 5_400, 4);
@@ -449,6 +457,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic provider stall before the forced JVM restart",
     "PROCESSING",
     "The shared waiting/pending/processing presentation remains visible while generation is in flight.",
+    page.getByText("러닝 기록을 바탕으로 코칭을 준비하고 있어요."),
   );
   writeFileSync(restartRequest, `${restarted}\n`, { encoding: "utf8" });
   await expect.poll(() => existsSync(restartAck), { timeout: 25_000 }).toBe(true);
@@ -475,6 +484,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic run above the frozen distance target",
     "MET_COMPLETED",
     "A later eligible run is marked MET and the mission is completed.",
+    page.getByText("이번 러닝으로 목표가 완료됐어요."),
   );
   await chooseProposal(page, "현재 목표 유지");
 
@@ -489,6 +499,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic run below the frozen distance target",
     "NOT_MET_ACTIVE",
     "A NOT_MET result leaves the coaching mission active.",
+    page.getByText("코칭 목표는 계속 진행 중이에요."),
   );
 
   const unverifiable = await finishRun(page, null, 8);
@@ -537,6 +548,7 @@ test("distance-only coaching journey survives failure and preserves missing meas
     "synthetic nine-run monthly history including a no-GPS run",
     "MONTHLY_DISTANCE_AND_PACE_MISSING",
     "Monthly history renders missing distance and pace as unmeasured while retaining actual duration and mission badges.",
+    missingMeasurementRecord,
   );
   if (screenshotEvidenceEnabled) {
     await page.getByRole("button", { name: ">" }).click();
@@ -771,6 +783,7 @@ async function captureEvidence(
   scenario: string,
   state: string,
   proves: string,
+  focus?: Locator,
 ) {
   if (!screenshotEvidenceEnabled || !screenshotDir) return;
   const metadata = screenshotMetadata[file];
@@ -784,6 +797,7 @@ async function captureEvidence(
     expectedResult: proves,
     classification: metadata.classification,
     proves,
+    focus,
   });
 }
 
@@ -796,12 +810,19 @@ interface CatalogCapture {
   expectedResult: string;
   classification: ScreenshotEvidence["classification"];
   proves: string;
+  focus?: Locator;
 }
 
 async function captureCatalogEvidence(page: Page, capture: CatalogCapture) {
   if (!screenshotEvidenceEnabled || !screenshotDir) return;
   mkdirSync(screenshotDir, { recursive: true });
   await resetCatalogScroll(page);
+  if (capture.focus) {
+    await capture.focus.evaluate((element) => {
+      element.scrollIntoView({ block: "center", inline: "nearest" });
+    });
+    await page.waitForTimeout(50);
+  }
   await page.screenshot({
     path: path.join(screenshotDir, capture.file),
     fullPage: true,
@@ -874,6 +895,7 @@ async function captureFinishRetryState(page: Page, ordinal: number): Promise<num
     expectedResult: "The page retains the terminal payload and offers Same record retry.",
     classification: "V2_CHANGED",
     proves: "Phone finish failure does not fabricate success and exposes an explicit same-payload retry.",
+    focus: page.getByRole("button", { name: "같은 기록 다시 저장" }),
   });
   await page.getByRole("button", { name: "같은 기록 다시 저장" }).click();
   await expect(page).toHaveURL(/#\/report\/\d+$/);
