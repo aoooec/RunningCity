@@ -13,6 +13,9 @@
 # docker / deploy
 /deploy/secrets
 /deploy/nginx/static/
+.env
+.env.*
+!.env.example
 /Backend/src/main/resources/application*.yml
 !/Backend/src/main/resources/application-local.yml
 

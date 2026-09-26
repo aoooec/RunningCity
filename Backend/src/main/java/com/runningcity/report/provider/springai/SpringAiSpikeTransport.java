@@ -68,7 +68,7 @@ public final class SpringAiSpikeTransport implements ProviderTransport {
         return create(baseUrl, apiKey, modelName, connectTimeout, readTimeout);
     }
 
-    static SpringAiSpikeTransport openAiOneShot(
+    public static SpringAiSpikeTransport openAi(
             String apiKey,
             String modelName,
             Duration connectTimeout,
@@ -77,6 +77,15 @@ public final class SpringAiSpikeTransport implements ProviderTransport {
         return create(
                 OPENAI_BASE_URL, apiKey, modelName, connectTimeout, readTimeout
         );
+    }
+
+    static SpringAiSpikeTransport openAiOneShot(
+            String apiKey,
+            String modelName,
+            Duration connectTimeout,
+            Duration readTimeout
+    ) {
+        return openAi(apiKey, modelName, connectTimeout, readTimeout);
     }
 
     private static SpringAiSpikeTransport create(

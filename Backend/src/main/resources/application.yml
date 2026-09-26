@@ -65,3 +65,12 @@
         issuer: ${JWT_ISSUER}
         secret-base64: ${JWT_SECRET_BASE64}
         access-token-ttl: ${JWT_ACCESS_TOKEN_TTL}
+    coaching:
+      worker:
+        enabled: ${RUNNINGCITY_COACHING_WORKER_ENABLED:false}
+        provider-concurrency: ${RUNNINGCITY_COACHING_WORKER_PROVIDER_CONCURRENCY:2}
+      provider:
+        openai:
+          enabled: ${RUNNINGCITY_OPENAI_ENABLED:false}
+          api-key: ${OPENAI_API_KEY:}
+          model: ${RUNNINGCITY_OPENAI_MODEL:gpt-5.4-mini-2026-03-17}
