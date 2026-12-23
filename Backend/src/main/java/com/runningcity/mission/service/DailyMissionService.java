@@ -146,15 +146,11 @@ public class DailyMissionService {
     }
 
     private DailyMission createDefaultMission(Long userId, ZonedDateTime date, double targetKm) {
-        DailyMission mission = new DailyMission();
-        mission.setUserId(userId);
-        mission.setDate(date);
-        mission.setTargetKm(targetKm);
-        mission.setCurrentKm(0.0);
-        mission.setCompleted(false);
-        mission.setClaimed(false);
-        mission.setUpdatedAt(nowSeoul());
-        return dailyMissionRepository.save(mission);
+        // 첫 요청이 동시에 두 건 오면 둘 다 "없음"을 보고 여기로 온다.
+        // 먼저 커밋한 쪽의 행만 남기고, 진 쪽은 그 행을 다시 읽어 쓴다.
+        dailyMissionRepository.insertIfAbsent(userId, date, targetKm);
+        return dailyMissionRepository.findByUserIdAndDate(userId, date)
+                .orElseThrow(() -> new IllegalStateException("daily_mission row missing after insertIfAbsent"));
     }
 
     private DailyMissionResponse toResponse(DailyMission mission) {
