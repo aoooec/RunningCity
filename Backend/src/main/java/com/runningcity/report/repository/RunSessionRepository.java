@@ -38,4 +38,23 @@ public interface RunSessionRepository extends JpaRepository<RunSession, Long> {
             where s.userId = :userId and s.endTime is not null
             """)
     RunSessionStats aggregateFinishedByUserId(@Param("userId") Long userId);
+
+    /**
+     * aggregateFinishedByUserId의 여러 사용자 판. 종료 세션이 없는 사용자는 줄이 없다.
+     */
+    @Query("""
+            select new com.runningcity.report.repository.RunSessionStatsRow(
+                s.userId,
+                sum(s.totalDistance),
+                max(s.totalDistance),
+                sum(s.avgPace),
+                min(s.avgPace),
+                count(s),
+                sum(case when s.type = 'ENTRY' then 1L else 0L end)
+            )
+            from RunSession s
+            where s.userId in :userIds and s.endTime is not null
+            group by s.userId
+            """)
+    List<RunSessionStatsRow> aggregateFinishedByUserIdIn(@Param("userIds") List<Long> userIds);
 }

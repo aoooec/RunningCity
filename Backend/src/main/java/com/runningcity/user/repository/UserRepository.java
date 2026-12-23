@@ -100,5 +100,48 @@ public interface UserRepository extends JpaRepository<User, Long> {
             @Param("userIds") List<Long> userIds,
             Pageable pageable
     );
-}
 
+    /**
+     * 친구 쇼룸용: 사용자 ID 목록에서 필요한 컬럼만 읽는다(레벨 높은 순).
+     * 정렬은 findByUserIdInOrderByLevelDesc와 같다.
+     */
+    @Query("""
+    SELECT u.userId AS userId, u.nickname AS nickname, u.level AS level
+    FROM User u
+    WHERE u.userId IN :userIds
+    ORDER BY u.level DESC, u.userId ASC
+""")
+    List<UserBriefView> findBriefByUserIdInOrderByLevelDesc(@Param("userIds") List<Long> userIds);
+
+    @Query("""
+    SELECT u.userId AS userId, u.nickname AS nickname, u.level AS level
+    FROM User u
+    WHERE u.userId IN :userIds
+    ORDER BY u.level DESC, u.userId ASC
+""")
+    List<UserBriefView> findBriefByUserIdInOrderByLevelDesc(
+            @Param("userIds") List<Long> userIds,
+            Pageable pageable
+    );
+
+    /**
+     * 글로벌 쇼룸용: findRandomUsersWithEquippedItems와 같은 조건·정렬로 필요한 컬럼만 읽는다.
+     */
+    @Query(value = """
+    SELECT u.user_id AS "userId", u.nickname AS "nickname", u.level AS "level"
+    FROM users u
+    WHERE EXISTS (
+        SELECT 1
+        FROM user_equipped_items uei
+        WHERE uei.user_id = u.user_id
+    )
+    AND u.user_id NOT IN (:excludedUserIds)
+    AND u.is_active = true
+    ORDER BY RANDOM()
+    LIMIT :limit
+    """, nativeQuery = true)
+    List<UserBriefView> findRandomUserBriefsWithEquippedItems(
+            @Param("excludedUserIds") List<Long> excludedUserIds,
+            @Param("limit") int limit
+    );
+}

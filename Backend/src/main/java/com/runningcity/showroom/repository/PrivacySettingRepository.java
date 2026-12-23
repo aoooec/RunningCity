@@ -10,4 +10,6 @@ import java.util.Optional;
 public interface PrivacySettingRepository extends JpaRepository<PrivacySetting, Long> {
 
     Optional<PrivacySetting> findByUserId(Long userId);
+
+    java.util.List<PrivacySetting> findAllByUserIdIn(java.util.Collection<Long> userIds);
 }

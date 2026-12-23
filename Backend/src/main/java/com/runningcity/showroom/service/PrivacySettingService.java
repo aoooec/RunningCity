@@ -50,4 +50,28 @@ public class PrivacySettingService {
                 .map(setting -> PrivacySettingResponse.fromEntity(setting, tags))
                 .orElseGet(() -> PrivacySettingResponse.createDefault(userId, tags));
     }
+
+    /**
+     * getPrivacySetting의 여러 사용자 판. 설정과 태그를 각각 한 번에 읽는다.
+     * 설정이 없는 사용자는 getPrivacySetting과 같이 기본값을 돌려준다.
+     */
+    public java.util.Map<Long, PrivacySettingResponse> getPrivacySettings(List<Long> userIds) {
+        java.util.Map<Long, List<UserTag>> tagsByUser = new java.util.HashMap<>();
+        for (UserTag tag : tagRepo.findAllByUserIdInOrderByIdAsc(userIds)) {
+            tagsByUser.computeIfAbsent(tag.getUserId(), k -> new java.util.ArrayList<>()).add(tag);
+        }
+        java.util.Map<Long, PrivacySetting> settingByUser = new java.util.HashMap<>();
+        for (PrivacySetting setting : settingRepo.findAllByUserIdIn(userIds)) {
+            settingByUser.put(setting.getUserId(), setting);
+        }
+        java.util.Map<Long, PrivacySettingResponse> result = new java.util.HashMap<>();
+        for (Long userId : userIds) {
+            List<UserTag> tags = tagsByUser.getOrDefault(userId, List.of());
+            PrivacySetting setting = settingByUser.get(userId);
+            result.put(userId, setting != null
+                    ? PrivacySettingResponse.fromEntity(setting, tags)
+                    : PrivacySettingResponse.createDefault(userId, tags));
+        }
+        return result;
+    }
 }

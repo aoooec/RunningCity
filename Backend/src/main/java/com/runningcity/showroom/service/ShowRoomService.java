@@ -5,6 +5,7 @@ import com.runningcity.boutique.repository.BoutiqueRepository;
 import com.runningcity.friendship.repository.FriendshipRepository;
 import com.runningcity.report.repository.RunSessionRepository;
 import com.runningcity.report.repository.RunSessionStats;
+import com.runningcity.report.repository.RunSessionStatsRow;
 import com.runningcity.run.entity.RunSession;
 import com.runningcity.showroom.dto.*;
 import com.runningcity.showroom.entity.UserCompleteSprite;
@@ -16,6 +17,7 @@ import com.runningcity.showroom.repository.EquippedItemRepository;
 import com.runningcity.showroom.repository.UserCompleteSpriteRepository;
 import com.runningcity.showroom.repository.UserInventoryRepository;
 import com.runningcity.user.entity.User;
+import com.runningcity.user.repository.UserBriefView;
 import com.runningcity.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -348,16 +350,16 @@ public class ShowRoomService {
             return List.of();
         }
 
-        // Step 2: 친구 User 조회 (레벨 높은 순)
-        List<User> friends;
+        // Step 2: 친구 조회 (레벨 높은 순, 필요한 컬럼만)
+        List<UserBriefView> friends;
         if (size != null && size > 0) {
             int validSize = Math.min(size, 50);
-            friends = userRepository.findByUserIdInOrderByLevelDesc(
+            friends = userRepository.findBriefByUserIdInOrderByLevelDesc(
                     friendUserIds,
                     PageRequest.of(0, validSize)
             );
         } else {
-            friends = userRepository.findByUserIdInOrderByLevelDesc(friendUserIds);
+            friends = userRepository.findBriefByUserIdInOrderByLevelDesc(friendUserIds);
         }
 
         if (friends.isEmpty()) {
@@ -365,13 +367,85 @@ public class ShowRoomService {
             return List.of();
         }
 
-        // Step 3: 각 친구의 아바타 정보 조회 (기존 메서드 재사용!)
-        List<RandomAvatarResponse> result = friends.stream()
-                .map(friend -> getUserAvatarWithStats(friend.getUserId()))
-                .filter(Objects::nonNull)
-                .toList();
+        // Step 3: 친구들의 아바타 정보를 테이블마다 한 번씩 묶어서 조회
+        List<RandomAvatarResponse> result = buildAvatars(friends);
 
         log.info("✅ [완료] 친구 아바타 조회 성공 - 반환: {}명", result.size());
+        return result;
+    }
+
+    /**
+     * 여러 사용자의 아바타 정보(통계 + 착장 + Privacy)를 묶어서 만든다.
+     * getUserAvatarWithStats를 사용자마다 부르면 사용자 수 × 5종의 SQL이 나간다.
+     * 여기서는 통계·완성 스프라이트·착장·태그·공개 설정을 각각 IN 조회 한 번으로 읽는다.
+     * 결과 순서는 입력 순서와 같고, 사용자별 값은 getUserAvatarWithStats와 같다.
+     */
+    private List<RandomAvatarResponse> buildAvatars(List<UserBriefView> users) {
+        if (users.isEmpty()) {
+            return List.of();
+        }
+        List<Long> userIds = users.stream().map(UserBriefView::getUserId).toList();
+
+        // 통계: 종료 세션이 없는 사용자는 줄이 없다
+        Map<Long, RunSessionStats> statsByUser = new HashMap<>();
+        for (RunSessionStatsRow row : runSessionRepository.aggregateFinishedByUserIdIn(userIds)) {
+            statsByUser.put(row.userId(), row.toStats());
+        }
+        RunSessionStats emptyStats = new RunSessionStats(null, null, null, null, 0L, null);
+
+        // 완성 스프라이트가 있으면 그것만 쓴다 (getUserEquippedItemList와 같은 우선순위)
+        Map<Long, UserCompleteSprite> spriteByUser = new HashMap<>();
+        for (UserCompleteSprite sprite : userCompleteSpriteRepository.findAllByUserIdIn(userIds)) {
+            spriteByUser.put(sprite.getUserId(), sprite);
+        }
+
+        // 개별 파츠: 완성 스프라이트가 없는 사용자만
+        List<Long> compositeUserIds = userIds.stream()
+                .filter(id -> !spriteByUser.containsKey(id))
+                .toList();
+        Map<Long, List<UserEquippedItemResponse>> itemsByUser = new HashMap<>();
+        if (!compositeUserIds.isEmpty()) {
+            for (UserEquippedItemRow row : equippedItemRepository.findEquippedItemRowsByUserIdIn(compositeUserIds)) {
+                itemsByUser.computeIfAbsent(row.userId(), k -> new ArrayList<>()).add(row.toResponse());
+            }
+        }
+
+        Map<Long, PrivacySettingResponse> privacyByUser = privacySettingService.getPrivacySettings(userIds);
+
+        List<RandomAvatarResponse> result = new ArrayList<>(users.size());
+        for (UserBriefView user : users) {
+            Long userId = user.getUserId();
+            RunSessionStats stats = statsByUser.getOrDefault(userId, emptyStats);
+
+            UserCompleteSprite sprite = spriteByUser.get(userId);
+            List<UserEquippedItemResponse> equippedItems = sprite != null
+                    ? List.of(UserEquippedItemResponse.forCompleteSprite(sprite.getSpritePath()))
+                    : itemsByUser.getOrDefault(userId, List.of());
+
+            List<RandomAvatarResponse.EquippedItemDto> equippedItemDtos = equippedItems.stream()
+                    .map(item -> RandomAvatarResponse.EquippedItemDto.builder()
+                            .itemId(item.getItemId())
+                            .category(item.getCategory())
+                            .subcategory(item.getSubcategory())
+                            .style(item.getStyle())
+                            .basePath(item.getBasePath())
+                            .spriteType(item.getSpriteType())
+                            .build())
+                    .toList();
+
+            result.add(RandomAvatarResponse.builder()
+                    .userId(userId)
+                    .nickname(user.getNickname())
+                    .level(user.getLevel())
+                    .equippedItems(equippedItemDtos)
+                    .totalDist(stats.totalDist())
+                    .maxDist(stats.maxDist())
+                    .avgPace(stats.avgPace())
+                    .bestPace(stats.bestPace())
+                    .totalEntryCnt(stats.totalEntryCnt())
+                    .privacySetting(privacyByUser.get(userId))
+                    .build());
+        }
         return result;
     }
 
@@ -392,7 +466,7 @@ public class ShowRoomService {
 
         // Step 3: 랜덤 유저 조회
         int fetchSize = (int) (size * 1.5);
-        List<User> randomUsers = userRepository.findRandomUsersWithEquippedItems(
+        List<UserBriefView> randomUsers = userRepository.findRandomUserBriefsWithEquippedItems(
                 excludedUserIds,
                 fetchSize
         );
@@ -402,12 +476,11 @@ public class ShowRoomService {
             return List.of();
         }
 
-        // Step 4: 각 유저의 아바타 정보 조회 (기존 메서드 재사용!)
-        List<RandomAvatarResponse> result = randomUsers.stream()
-                .map(user -> getUserAvatarWithStats(user.getUserId()))
-                .filter(Objects::nonNull)
-                .limit(size)
-                .toList();
+        // Step 4: 앞에서부터 size명만 골라 아바타 정보를 묶어서 조회
+        // (기존에도 limit(size)까지만 조회했다)
+        List<RandomAvatarResponse> result = buildAvatars(
+                randomUsers.stream().limit(Math.max(size, 0)).toList()
+        );
 
         log.info("✅ [완료] 랜덤 아바타 조회 성공 - 반환: {}명", result.size());
         return result;
