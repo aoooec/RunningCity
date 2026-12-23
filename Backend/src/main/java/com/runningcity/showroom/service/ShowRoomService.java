@@ -4,6 +4,7 @@ import com.runningcity.boutique.entity.Boutique;
 import com.runningcity.boutique.repository.BoutiqueRepository;
 import com.runningcity.friendship.repository.FriendshipRepository;
 import com.runningcity.report.repository.RunSessionRepository;
+import com.runningcity.report.repository.RunSessionStats;
 import com.runningcity.run.entity.RunSession;
 import com.runningcity.showroom.dto.*;
 import com.runningcity.showroom.entity.UserCompleteSprite;
@@ -178,22 +179,12 @@ public class ShowRoomService {
 
     public MyOfficeResponse getMyOffice(Long userId) {
         // 운동 통계 계산 (기존 로직 그대로)
-        List<RunSession> sessions = runSessionRepository.findAllByUserIdAndEndTimeIsNotNull(userId);
-        double totalDist = 0;
-        double maxDist = 0;
-        double avgPace = 0;
-        double bestPace = 0;
-        long totalEntryCnt = 0;
-
-        for (RunSession session : sessions) {
-            totalDist += session.getTotalDistance();
-            maxDist = Math.max(maxDist, session.getTotalDistance());
-            avgPace += session.getAvgPace();
-            bestPace = Math.min(session.getAvgPace(), bestPace);
-            totalEntryCnt += ("ENTRY".equals(session.getType()) ? 1 : 0);
-        }
-
-        if(sessions.size() > 0) avgPace /= sessions.size();
+        RunSessionStats stats = runSessionRepository.aggregateFinishedByUserId(userId);
+        double totalDist = stats.totalDist();
+        double maxDist = stats.maxDist();
+        double avgPace = stats.avgPace();
+        double bestPace = stats.bestPace();
+        long totalEntryCnt = stats.totalEntryCnt();
 
         // 현재 사용자 착장 아이템 리스트 (기존)
         List<UserEquippedItemResponse> userEquippedItemList = this.getUserEquippedItemList(userId);
@@ -298,23 +289,12 @@ public class ShowRoomService {
         }
 
         // Step 2: 운동 통계 계산 (getMyOffice 로직 재사용!)
-        List<RunSession> sessions = runSessionRepository.findAllByUserIdAndEndTimeIsNotNull(userId);
-
-        double totalDist = 0;
-        double maxDist = 0;
-        double avgPace = 0;
-        double bestPace = 0;
-        long totalEntryCnt = 0;
-
-        for (RunSession session : sessions) {
-            totalDist += session.getTotalDistance();
-            maxDist = Math.max(maxDist, session.getTotalDistance());
-            avgPace += session.getAvgPace();
-            bestPace = Math.min(session.getAvgPace(), bestPace);
-            totalEntryCnt += ("ENTRY".equals(session.getType()) ? 1 : 0);
-        }
-
-        if(sessions.size() > 0) avgPace /= sessions.size();
+        RunSessionStats stats = runSessionRepository.aggregateFinishedByUserId(userId);
+        double totalDist = stats.totalDist();
+        double maxDist = stats.maxDist();
+        double avgPace = stats.avgPace();
+        double bestPace = stats.bestPace();
+        long totalEntryCnt = stats.totalEntryCnt();
 
         // Step 3: 장착 아이템 조회 (⭐ 완성 스프라이트 자동 처리!)
         List<UserEquippedItemResponse> equippedItems = getUserEquippedItemList(userId);
