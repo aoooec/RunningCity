@@ -272,7 +272,7 @@ CREATE TABLE IF NOT EXISTS gacha_history (
      user_id BIGINT NOT NULL,                 -- 뽑은 유저
      item_id BIGINT NOT NULL REFERENCES boutique_items(item_id) ON DELETE CASCADE,
     rarity VARCHAR(20) NOT NULL CHECK (rarity IN ('common', 'rare', 'epic', 'legendary')), -- 등급 (common, rare, epic, legendary)
-    draw_type VARCHAR(20) DEFAULT 'single' CHECK (draw_type IN ('single', 'multi')), ,  -- 단일 / 10연 등 구분
+    draw_type VARCHAR(20) DEFAULT 'single' CHECK (draw_type IN ('single', 'multi')),  -- 단일 / 10연 등 구분
      draw_time timestamptz DEFAULT now(),     -- 뽑은 시간
      session_id UUID DEFAULT gen_random_uuid() -- 10연차 단위 묶음
      );
