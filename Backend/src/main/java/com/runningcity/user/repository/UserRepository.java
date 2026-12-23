@@ -46,64 +46,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
                         @Param("gainedCredit") long gainedCredit);
 
     /**
-     * 🎲 장착 아이템이 있는 랜덤 유저 조회 (친구 제외)
-     *
-     * @param excludedUserIds 제외할 유저 ID 목록
-     * @param pageable 페이징 정보
-     * @return 장착 아이템이 있는 랜덤 유저 목록
-     */
-    @Query(value = """
-    SELECT u.*
-    FROM users u
-    WHERE EXISTS (
-        SELECT 1 
-        FROM user_equipped_items uei 
-        WHERE uei.user_id = u.user_id
-    )
-    AND u.user_id NOT IN (:excludedUserIds)
-    AND u.is_active = true
-    ORDER BY RANDOM()
-    LIMIT :limit
-    """, nativeQuery = true)
-    List<User> findRandomUsersWithEquippedItems(
-            @Param("excludedUserIds") List<Long> excludedUserIds,
-            @Param("limit") int limit
-    );
-    /**
-     * 🎯 특정 유저 ID 목록에 해당하는 유저들 조회 (레벨 높은 순)
-     *
-     * 용도: 친구 쇼룸
-     *
-     * @param userIds 조회할 유저 ID 목록
-     * @return 레벨 내림차순으로 정렬된 유저 목록
-     */
-    @Query("""
-    SELECT u FROM User u
-    WHERE u.userId IN :userIds
-    ORDER BY u.level DESC, u.userId ASC
-""")
-    List<User> findByUserIdInOrderByLevelDesc(@Param("userIds") List<Long> userIds);
-
-    /**
-     * 🎯 특정 유저 ID 목록에 해당하는 유저들 조회 (레벨 높은 순, 개수 제한)
-     *
-     * @param userIds 조회할 유저 ID 목록
-     * @param pageable 조회 개수 제한
-     * @return 레벨 내림차순으로 정렬된 유저 목록
-     */
-    @Query("""
-    SELECT u FROM User u
-    WHERE u.userId IN :userIds
-    ORDER BY u.level DESC, u.userId ASC
-""")
-    List<User> findByUserIdInOrderByLevelDesc(
-            @Param("userIds") List<Long> userIds,
-            Pageable pageable
-    );
-
-    /**
      * 친구 쇼룸용: 사용자 ID 목록에서 필요한 컬럼만 읽는다(레벨 높은 순).
-     * 정렬은 findByUserIdInOrderByLevelDesc와 같다.
+     * 레벨이 같으면 userId 오름차순이다.
      */
     @Query("""
     SELECT u.userId AS userId, u.nickname AS nickname, u.level AS level
@@ -125,7 +69,7 @@ public interface UserRepository extends JpaRepository<User, Long> {
     );
 
     /**
-     * 글로벌 쇼룸용: findRandomUsersWithEquippedItems와 같은 조건·정렬로 필요한 컬럼만 읽는다.
+     * 글로벌 쇼룸용: 착장이 있는 활성 사용자 중 제외 목록에 없는 사용자를 무작위로 고른다(필요한 컬럼만).
      */
     @Query(value = """
     SELECT u.user_id AS "userId", u.nickname AS "nickname", u.level AS "level"

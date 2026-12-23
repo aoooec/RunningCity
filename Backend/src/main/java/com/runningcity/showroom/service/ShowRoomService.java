@@ -6,7 +6,6 @@ import com.runningcity.friendship.repository.FriendshipRepository;
 import com.runningcity.report.repository.RunSessionRepository;
 import com.runningcity.report.repository.RunSessionStats;
 import com.runningcity.report.repository.RunSessionStatsRow;
-import com.runningcity.run.entity.RunSession;
 import com.runningcity.showroom.dto.*;
 import com.runningcity.showroom.entity.UserCompleteSprite;
 import com.runningcity.showroom.entity.UserEquippedItem;
@@ -16,7 +15,6 @@ import com.runningcity.showroom.mapper.UserInventoryMapper;
 import com.runningcity.showroom.repository.EquippedItemRepository;
 import com.runningcity.showroom.repository.UserCompleteSpriteRepository;
 import com.runningcity.showroom.repository.UserInventoryRepository;
-import com.runningcity.user.entity.User;
 import com.runningcity.user.repository.UserBriefView;
 import com.runningcity.user.repository.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -266,75 +264,6 @@ public class ShowRoomService {
         return equippedItemRepository.findEquippedItemsByUserId(userId);
     }
     // ========================================
-    // 🆕 단일 유저 아바타 정보 조회 (통계 + Privacy)
-    // ========================================
-
-    /**
-     * 단일 유저의 아바타 정보 조회 (공통 메서드)
-     *
-     * - getMyOffice의 통계 계산 로직 재사용
-     * - PrivacySetting 정보 추가
-     * - ⭐ 완성 스프라이트 지원
-     *
-     * @param userId 조회할 유저 ID
-     * @return 아바타 정보 (통계 + 장착 아이템 + Privacy)
-     */
-    @Transactional(readOnly = true)
-    public RandomAvatarResponse getUserAvatarWithStats(Long userId) {
-        log.debug("🎨 단일 유저 아바타 조회 - userId: {}", userId);
-
-        // Step 1: 유저 정보 조회
-        User user = userRepository.findById(userId).orElse(null);
-        if (user == null) {
-            log.warn("⚠️ 유저를 찾을 수 없음 - userId: {}", userId);
-            return null;
-        }
-
-        // Step 2: 운동 통계 계산 (getMyOffice 로직 재사용!)
-        RunSessionStats stats = runSessionRepository.aggregateFinishedByUserId(userId);
-        double totalDist = stats.totalDist();
-        double maxDist = stats.maxDist();
-        double avgPace = stats.avgPace();
-        double bestPace = stats.bestPace();
-        long totalEntryCnt = stats.totalEntryCnt();
-
-        // Step 3: 장착 아이템 조회 (⭐ 완성 스프라이트 자동 처리!)
-        List<UserEquippedItemResponse> equippedItems = getUserEquippedItemList(userId);
-
-        // UserEquippedItemResponse → EquippedItemDto 변환
-        List<RandomAvatarResponse.EquippedItemDto> equippedItemDtos =
-                equippedItems.stream()
-                        .map(item -> RandomAvatarResponse.EquippedItemDto.builder()
-                                .itemId(item.getItemId())
-                                .category(item.getCategory())
-                                .subcategory(item.getSubcategory())
-                                .style(item.getStyle())
-                                .basePath(item.getBasePath())
-                                .spriteType(item.getSpriteType())  // ⭐ 추가!
-                                .build())
-                        .toList();
-
-        // Step 4: Privacy 설정 조회
-        PrivacySettingResponse privacySetting = privacySettingService.getPrivacySetting(userId);
-
-        // Step 5: 응답 DTO 생성
-        return RandomAvatarResponse.builder()
-                .userId(user.getUserId())
-                .nickname(user.getNickname())
-                .level(user.getLevel())
-                .equippedItems(equippedItemDtos)
-                // 통계 정보
-                .totalDist(totalDist)
-                .maxDist(maxDist)
-                .avgPace(avgPace)
-                .bestPace(bestPace)
-                .totalEntryCnt(totalEntryCnt)
-                // Privacy 정보
-                .privacySetting(privacySetting)
-                .build();
-    }
-
-    // ========================================
     // 👥 친구 쇼룸 조회 (리팩토링)
     // ========================================
 
@@ -376,9 +305,9 @@ public class ShowRoomService {
 
     /**
      * 여러 사용자의 아바타 정보(통계 + 착장 + Privacy)를 묶어서 만든다.
-     * getUserAvatarWithStats를 사용자마다 부르면 사용자 수 × 5종의 SQL이 나간다.
+     * 사용자마다 따로 조회하면 사용자 수 × 5종의 SQL이 나간다(이전 구현).
      * 여기서는 통계·완성 스프라이트·착장·태그·공개 설정을 각각 IN 조회 한 번으로 읽는다.
-     * 결과 순서는 입력 순서와 같고, 사용자별 값은 getUserAvatarWithStats와 같다.
+     * 결과 순서는 입력 순서와 같고, 사용자별 통계·착장·공개 설정은 getMyOffice와 같은 규칙을 따른다.
      */
     private List<RandomAvatarResponse> buildAvatars(List<UserBriefView> users) {
         if (users.isEmpty()) {
