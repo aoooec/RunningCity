@@ -26,8 +26,11 @@ public class PrivacySettingService {
     public void savePrivacySetting(Long userId, PrivacySettingRequest req) {
 
         // PrivacySetting upsert
+        // 행이 없으면 먼저 만들고 다시 읽는다. "조회 후 없으면 생성"은 첫 저장이 동시에 오면
+        // 둘 다 생성으로 가서 한쪽이 유니크 제약 위반으로 실패한다.
+        settingRepo.insertDefaultIfAbsent(userId);
         PrivacySetting setting = settingRepo.findByUserId(userId)
-                .orElseGet(() -> mapper.toEntity(userId, req));
+                .orElseThrow(() -> new IllegalStateException("privacy_settings row missing after insertDefaultIfAbsent"));
 
         mapper.updateEntity(setting, req);
         settingRepo.save(setting);
