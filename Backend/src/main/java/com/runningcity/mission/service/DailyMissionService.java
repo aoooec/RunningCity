@@ -11,6 +11,7 @@ import com.runningcity.onboarding.repository.UserPreferenceRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
@@ -28,37 +29,37 @@ public class DailyMissionService {
     private final UserPreferenceRepository userPreferenceRepository;
     private final RunSessionReadRepository runSessionReadRepository;
     private final UserRepository userRepository;
+    private final Clock clock;
 
     public DailyMissionService(
             DailyMissionRepository dailyMissionRepository,
             UserPreferenceRepository userPreferenceRepository,
             RunSessionReadRepository runSessionReadRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            Clock clock
     ) {
         this.dailyMissionRepository = dailyMissionRepository;
         this.userPreferenceRepository = userPreferenceRepository;
         this.runSessionReadRepository = runSessionReadRepository;
         this.userRepository = userRepository;
+        this.clock = clock;
     }
 
     private ZonedDateTime nowSeoul() {
-        return ZonedDateTime.now(ZoneId.of("Asia/Seoul"));
+        return ZonedDateTime.now(clock).withZoneSameInstant(ZoneId.of("Asia/Seoul"));
     }
 
     private ZonedDateTime todayStartSeoul() {
         return nowSeoul().toLocalDate().atStartOfDay(ZoneId.of("Asia/Seoul"));
     }
 
-    private ZonedDateTime todayEndSeoul() {
-        return todayStartSeoul().plusDays(1);
-    }
-
     /**
      * 오늘 미션 조회
      */
     public DailyMissionResponse getTodayMission(Long userId) {
+        // "오늘"은 요청당 한 번만 정한다. 시작과 끝을 따로 읽으면 그 사이에 자정이 지날 때 범위가 이틀이 된다.
         ZonedDateTime todayStart = todayStartSeoul();
-        ZonedDateTime todayEnd = todayEndSeoul();
+        ZonedDateTime todayEnd = todayStart.plusDays(1);
 
         double targetKm = loadTargetKm(userId);
         double todayRunKm = loadTodayRunKm(userId, todayStart, todayEnd);
@@ -79,8 +80,9 @@ public class DailyMissionService {
      * 오늘 보상 수령
      */
     public DailyMissionResponse claimToday(Long userId) {
+        // "오늘"은 요청당 한 번만 정한다. 시작과 끝을 따로 읽으면 그 사이에 자정이 지날 때 범위가 이틀이 된다.
         ZonedDateTime todayStart = todayStartSeoul();
-        ZonedDateTime todayEnd = todayEndSeoul();
+        ZonedDateTime todayEnd = todayStart.plusDays(1);
 
         DailyMission mission = dailyMissionRepository.findByUserIdAndDate(userId, todayStart)
                 .orElseThrow(() -> new IllegalArgumentException(CommonResponseCode.DAILY_MISSION_NOT_FOUND.getMessage()));

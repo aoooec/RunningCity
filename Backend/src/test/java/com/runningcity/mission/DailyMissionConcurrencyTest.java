@@ -1,5 +1,6 @@
 package com.runningcity.mission;
 
+import com.runningcity.global.config.JpaConfig;
 import com.runningcity.mission.dto.DailyMissionResponse;
 import com.runningcity.mission.service.DailyMissionService;
 import com.runningcity.support.PostgresIntegrationTest;
@@ -24,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 유니크 제약이 없을 때는 행이 여러 개 생겼고, 제약만 있을 때는 진 요청이 예외로 끝났다.
  * 지금은 모든 요청이 성공하고 행은 하나여야 한다.
  */
-@Import(DailyMissionService.class)
+@Import({DailyMissionService.class, JpaConfig.class})
 class DailyMissionConcurrencyTest extends PostgresIntegrationTest {
 
     private static final int THREADS = 16;
