@@ -11,6 +11,7 @@ import jakarta.transaction.Transactional;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 
@@ -29,7 +30,9 @@ public class PrivacySettingService {
         // 행이 없으면 먼저 만들고 다시 읽는다. "조회 후 없으면 생성"은 첫 저장이 동시에 오면
         // 둘 다 생성으로 가서 한쪽이 유니크 제약 위반으로 실패한다.
         settingRepo.insertDefaultIfAbsent(userId);
-        PrivacySetting setting = settingRepo.findByUserId(userId)
+        // 설정 행을 잠근 채로 태그를 교체한다. 태그 교체는 "전부 지우고 다시 넣기"라서,
+        // 같은 사용자의 저장이 겹치면 둘 다 지운 뒤 같은 태그를 넣다가 한쪽이 유니크 제약(uk_user_tag) 위반으로 실패한다.
+        PrivacySetting setting = settingRepo.findByUserIdForUpdate(userId)
                 .orElseThrow(() -> new IllegalStateException("privacy_settings row missing after insertDefaultIfAbsent"));
 
         mapper.updateEntity(setting, req);
@@ -38,7 +41,8 @@ public class PrivacySettingService {
         // Tags 업데이트
         tagRepo.deleteAllByUserId(userId);
 
-        req.getTags().forEach(tag -> {
+        // 한 요청에 같은 태그가 두 번 들어 있으면 한 번만 넣는다(순서는 처음 나온 순).
+        new LinkedHashSet<>(req.getTags()).forEach(tag -> {
             UserTag userTag = UserTag.create(userId, tag);
             tagRepo.save(userTag);
         });

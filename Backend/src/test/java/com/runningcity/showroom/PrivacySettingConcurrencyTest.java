@@ -92,6 +92,52 @@ class PrivacySettingConcurrencyTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("같은 내용의 저장 16건이 동시에 와도 모두 성공하고 태그는 요청한 그대로다 (사용자 10명 반복)")
+    void concurrentSavesWithSameTagsAllSucceed() throws Exception {
+        int usersWithFailure = 0;
+        for (int round = 0; round < 10; round++) {
+            long user = newUser(1);
+            privacySettingService.savePrivacySetting(user, request(true, List.of("old")));
+
+            ExecutorService pool = Executors.newFixedThreadPool(THREADS);
+            CountDownLatch start = new CountDownLatch(1);
+            List<Future<?>> futures = new ArrayList<>();
+            for (int i = 0; i < THREADS; i++) {
+                futures.add(pool.submit(() -> {
+                    start.await();
+                    // 설정 값은 그대로 두고 태그만 바꾼다. 설정 행에 UPDATE가 나가지 않는 경우다.
+                    privacySettingService.savePrivacySetting(user, request(true, List.of("a", "b")));
+                    return null;
+                }));
+            }
+            start.countDown();
+            int failed = 0;
+            for (Future<?> f : futures) {
+                try {
+                    f.get(30, TimeUnit.SECONDS);
+                } catch (java.util.concurrent.ExecutionException e) {
+                    failed++;
+                }
+            }
+            pool.shutdown();
+            if (failed > 0) usersWithFailure++;
+
+            assertThat(privacySettingService.getPrivacySetting(user).getTags()).containsExactlyInAnyOrder("a", "b");
+        }
+        assertThat(usersWithFailure).as("저장 요청이 하나라도 실패한 사용자 수").isZero();
+    }
+
+    @Test
+    @DisplayName("한 요청에 같은 태그가 두 번 들어 있어도 저장되고 한 번만 남는다")
+    void duplicateTagsInOneRequestAreSavedOnce() {
+        long user = newUser(1);
+
+        privacySettingService.savePrivacySetting(user, request(true, List.of("a", "b", "a")));
+
+        assertThat(privacySettingService.getPrivacySetting(user).getTags()).containsExactly("a", "b");
+    }
+
+    @Test
     @DisplayName("묶음 조회는 사용자별로 단건 조회와 같은 값을 주고, 설정이 없으면 기본값(모두 공개)을 준다")
     void batchReadMatchesSingleRead() {
         long withSetting = newUser(1);

@@ -24,4 +24,11 @@ public interface PrivacySettingRepository extends JpaRepository<PrivacySetting, 
     @Query(value = "INSERT INTO privacy_settings (user_id) VALUES (:userId) ON CONFLICT (user_id) DO NOTHING",
             nativeQuery = true)
     int insertDefaultIfAbsent(@Param("userId") Long userId);
+
+    /**
+     * 설정 행을 잠그고 읽는다(SELECT ... FOR UPDATE). 같은 사용자의 저장 요청이 한 번에 하나씩 지나가게 하려고 쓴다.
+     */
+    @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @Query("select p from PrivacySetting p where p.userId = :userId")
+    Optional<PrivacySetting> findByUserIdForUpdate(@Param("userId") Long userId);
 }
