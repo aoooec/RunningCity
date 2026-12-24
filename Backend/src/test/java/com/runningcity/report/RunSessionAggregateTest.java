@@ -28,12 +28,17 @@ class RunSessionAggregateTest extends PostgresIntegrationTest {
                 .filter(s -> s.getUserId().equals(userId) && s.getEndTime() != null)
                 .toList();
         double totalDist = 0, maxDist = 0, avgPace = 0, bestPace = 0;
+        boolean hasPace = false;
         long entry = 0;
         for (RunSession s : sessions) {
             totalDist += s.getTotalDistance();
             maxDist = Math.max(maxDist, s.getTotalDistance());
             avgPace += s.getAvgPace();
-            bestPace = Math.min(s.getAvgPace(), bestPace);
+            // 이전 루프는 0에서 시작해 Math.min을 해서 항상 0이었다. 여기서는 의도한 값(가장 빠른 페이스)을 기대값으로 둔다.
+            if (s.getAvgPace() > 0) {
+                bestPace = hasPace ? Math.min(s.getAvgPace(), bestPace) : s.getAvgPace();
+                hasPace = true;
+            }
             entry += "ENTRY".equals(s.getType()) ? 1 : 0;
         }
         if (!sessions.isEmpty()) avgPace /= sessions.size();
@@ -64,6 +69,7 @@ class RunSessionAggregateTest extends PostgresIntegrationTest {
         assertThat(stats.sessionCount()).isEqualTo(3L);
         assertThat(stats.maxDist()).isEqualTo(10250.5);
         assertThat(stats.totalEntryCnt()).isEqualTo(2L);
+        assertThat(stats.bestPace()).isEqualTo(298.0); // 종료 세션 311, 298, 345 중 가장 빠른 페이스. 진행 중인 100은 제외
         assertSameAsLegacy(stats, user);
     }
 
@@ -78,6 +84,7 @@ class RunSessionAggregateTest extends PostgresIntegrationTest {
         assertThat(stats.sessionCount()).isZero();
         assertThat(stats.totalDist()).isZero();
         assertThat(stats.avgPace()).isZero();
+        assertThat(stats.bestPace()).isZero();
         assertSameAsLegacy(stats, user);
     }
 

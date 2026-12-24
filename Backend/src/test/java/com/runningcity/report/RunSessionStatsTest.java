@@ -8,7 +8,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 집계 결과를 응답 값으로 바꾸는 규칙이, 세션을 하나씩 더하던 이전 루프와 같은지 확인한다.
- * 이전 루프: total=0에서 더함, max=Math.max(0, ..), avg=페이스 합/세션 수, best=Math.min(.., 0), ENTRY 개수.
+ * 이전 루프: total=0에서 더함, max=Math.max(0, ..), avg=페이스 합/세션 수, ENTRY 개수.
+ * bestPace만 이전 루프와 다르다: 이전에는 항상 0이었고, 지금은 가장 빠른 페이스다.
  */
 class RunSessionStatsTest {
 
@@ -33,10 +34,10 @@ class RunSessionStatsTest {
     }
 
     @Test
-    @DisplayName("bestPace는 0에서 시작해 최솟값을 구하던 기존 동작을 그대로 따른다: 페이스가 양수면 0")
-    void bestPaceKeepsLegacyBehaviour() {
-        assertThat(new RunSessionStats(10.0, 5.0, 600L, 280, 2L, 0L).bestPace()).isZero();
-        assertThat(new RunSessionStats(10.0, 5.0, -10L, -10, 1L, 0L).bestPace()).isEqualTo(-10.0);
+    @DisplayName("bestPace는 가장 빠른 페이스다. 페이스가 있는 세션이 없으면 0")
+    void bestPaceIsFastestPace() {
+        assertThat(new RunSessionStats(10.0, 5.0, 600L, 280, 2L, 0L).bestPace()).isEqualTo(280.0);
+        assertThat(new RunSessionStats(10.0, 5.0, 0L, null, 2L, 0L).bestPace()).isZero();
     }
 
     @Test

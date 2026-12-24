@@ -31,11 +31,12 @@ public record RunSessionStats(
     }
 
     /**
-     * 기존 루프와 같은 값: 0에서 시작해 Math.min으로 줄인다.
-     * 페이스가 음수가 아니면 항상 0이 된다. 기존 동작을 그대로 둔 것이다.
+     * 가장 빠른 페이스(초/km가 가장 작은 값). 페이스가 기록된 종료 세션이 없으면 0.
+     * 이전 루프는 0에서 시작해 Math.min으로 줄여서, 페이스가 양수인 한 항상 0을 돌려줬다.
+     * minPace는 쿼리에서 0보다 큰 페이스만 대상으로 구한다.
      */
     public double bestPace() {
-        return minPace == null ? 0 : Math.min(minPace, 0);
+        return minPace == null ? 0 : minPace;
     }
 
     public long totalEntryCnt() {
