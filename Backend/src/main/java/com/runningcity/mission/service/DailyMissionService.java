@@ -97,7 +97,9 @@ public class DailyMissionService {
         if (!mission.isCompleted()) {
             throw new IllegalArgumentException(CommonResponseCode.DAILY_MISSION_NOT_COMPLETED.getMessage());
         }
-        if (mission.isClaimed()) {
+        // 읽어 온 claimed 값으로 판단하지 않는다. 동시에 온 수령 요청도 같은 "받지 않음"을 읽었을 수 있다.
+        // DB에서 "받지 않았으면 받음으로" 바꾸는 데 성공한 요청만 적립으로 넘어간다.
+        if (dailyMissionRepository.markClaimedIfUnclaimed(mission.getMissionId()) == 0) {
             throw new IllegalArgumentException(CommonResponseCode.DAILY_MISSION_ALREADY_CLAIMED.getMessage());
         }
 

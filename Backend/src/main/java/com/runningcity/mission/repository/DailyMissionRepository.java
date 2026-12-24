@@ -31,4 +31,13 @@ public interface DailyMissionRepository extends JpaRepository<DailyMission, Long
                        @Param("date") ZonedDateTime date,
                        @Param("targetKm") double targetKm);
 
+    /**
+     * 아직 받지 않은 미션만 "받음"으로 바꾼다. 바꾼 행 수를 돌려준다(1이면 이 요청이 수령한 것, 0이면 이미 받은 것).
+     * 확인과 변경을 한 문장으로 해서, 수령 요청이 동시에 와도 한 건만 1을 받는다.
+     */
+    @Modifying
+    @Query(value = "UPDATE daily_mission SET claimed = true, updated_at = now() WHERE mission_id = :missionId AND claimed = false",
+            nativeQuery = true)
+    int markClaimedIfUnclaimed(@Param("missionId") Long missionId);
+
 }
