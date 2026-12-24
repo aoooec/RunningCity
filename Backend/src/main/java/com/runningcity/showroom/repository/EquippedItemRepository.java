@@ -17,6 +17,7 @@ public interface EquippedItemRepository extends JpaRepository<UserEquippedItem, 
     @Query(value = "DELETE FROM user_equipped_items WHERE user_id = :userId", nativeQuery = true)
     void deleteAllByUserId(@Param("userId") Long userId);
 
+    // 정렬식의 분류 값은 소문자다(ItemCategory와 같다). 대문자와 비교하면 어느 분기에도 맞지 않아 분류 순서가 적용되지 않는다.
     @Query("""
         SELECT new com.runningcity.showroom.dto.UserEquippedItemResponse(
             u.equippedId,
@@ -32,10 +33,10 @@ public interface EquippedItemRepository extends JpaRepository<UserEquippedItem, 
         WHERE u.userId = :userId
         ORDER BY 
             CASE b.category
-                WHEN 'BODIES' THEN 1
-                WHEN 'CLOTHES' THEN 2
-                WHEN 'HAIR' THEN 3
-                WHEN 'HEAD' THEN 4
+                WHEN 'bodies' THEN 1
+                WHEN 'clothes' THEN 2
+                WHEN 'hair' THEN 3
+                WHEN 'head' THEN 4
             END,
             b.subcategory
     """)
@@ -73,10 +74,10 @@ public interface EquippedItemRepository extends JpaRepository<UserEquippedItem, 
         ORDER BY
             u.userId,
             CASE b.category
-                WHEN 'BODIES' THEN 1
-                WHEN 'CLOTHES' THEN 2
-                WHEN 'HAIR' THEN 3
-                WHEN 'HEAD' THEN 4
+                WHEN 'bodies' THEN 1
+                WHEN 'clothes' THEN 2
+                WHEN 'hair' THEN 3
+                WHEN 'head' THEN 4
             END,
             b.subcategory
     """)
