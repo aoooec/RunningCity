@@ -8,9 +8,10 @@ public record RunSessionStatsRow(
         Long paceSum,
         Integer minPace,
         Long sessionCount,
+        Long paceCount,
         Long entryCount
 ) {
     public RunSessionStats toStats() {
-        return new RunSessionStats(totalDistance, maxDistance, paceSum, minPace, sessionCount, entryCount);
+        return new RunSessionStats(totalDistance, maxDistance, paceSum, minPace, sessionCount, paceCount, entryCount);
     }
 }

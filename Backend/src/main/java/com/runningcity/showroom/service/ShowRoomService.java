@@ -320,7 +320,7 @@ public class ShowRoomService {
         for (RunSessionStatsRow row : runSessionRepository.aggregateFinishedByUserIdIn(userIds)) {
             statsByUser.put(row.userId(), row.toStats());
         }
-        RunSessionStats emptyStats = new RunSessionStats(null, null, null, null, 0L, null);
+        RunSessionStats emptyStats = new RunSessionStats(null, null, null, null, 0L, 0L, null);
 
         // 완성 스프라이트가 있으면 그것만 쓴다 (getUserEquippedItemList와 같은 우선순위)
         Map<Long, UserCompleteSprite> spriteByUser = new HashMap<>();

@@ -22,6 +22,7 @@ public interface RunSessionRepository extends JpaRepository<RunSession, Long> {
                 sum(s.avgPace),
                 min(case when s.avgPace > 0 then s.avgPace end),
                 count(s),
+                count(s.avgPace),
                 sum(case when s.type = 'ENTRY' then 1L else 0L end)
             )
             from RunSession s
@@ -40,6 +41,7 @@ public interface RunSessionRepository extends JpaRepository<RunSession, Long> {
                 sum(s.avgPace),
                 min(case when s.avgPace > 0 then s.avgPace end),
                 count(s),
+                count(s.avgPace),
                 sum(case when s.type = 'ENTRY' then 1L else 0L end)
             )
             from RunSession s

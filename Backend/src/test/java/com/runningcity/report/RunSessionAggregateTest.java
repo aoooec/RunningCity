@@ -113,4 +113,20 @@ class RunSessionAggregateTest extends PostgresIntegrationTest {
             assertSameAsLegacy(batch, user);
         }
     }
+
+    @Test
+    @DisplayName("페이스가 없는 세션은 평균 페이스의 분모에 넣지 않는다")
+    void sessionsWithoutPaceAreNotAveraged() {
+        long user = newUser(1);
+        newSession(user, "NORMAL", 5000.0, 300, true);
+        newSession(user, "NORMAL", 3000.0, 320, true);
+        newSession(user, "NORMAL", 10.0, 300, true);
+        jdbc.update("UPDATE run_session SET avg_pace = NULL WHERE user_id = ? AND total_distance = 10.0", user);
+
+        RunSessionStats stats = runSessionRepository.aggregateFinishedByUserId(user);
+
+        assertThat(stats.sessionCount()).isEqualTo(3L);
+        assertThat(stats.avgPace()).isEqualTo(310.0);
+        assertThat(runSessionRepository.aggregateFinishedByUserIdIn(List.of(user)).get(0).toStats().avgPace()).isEqualTo(310.0);
+    }
 }

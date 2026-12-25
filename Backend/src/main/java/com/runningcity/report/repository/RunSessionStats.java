@@ -11,6 +11,7 @@ public record RunSessionStats(
         Long paceSum,
         Integer minPace,
         Long sessionCount,
+        Long paceCount,
         Long entryCount
 ) {
     /** 기존 루프와 같은 값: 0에서 시작해 더한 합계 */
@@ -23,9 +24,12 @@ public record RunSessionStats(
         return maxDistance == null ? 0 : Math.max(0, maxDistance);
     }
 
-    /** 기존 루프와 같은 값: 정수 페이스의 합 / 세션 수 */
+    /**
+     * 정수 페이스의 합 / 페이스가 기록된 세션 수.
+     * 이전 루프는 세션 수로 나눴고, 페이스가 비어 있는 세션이 하나라도 있으면 널 참조로 실패했다.
+     */
     public double avgPace() {
-        long count = sessionCount == null ? 0 : sessionCount;
+        long count = paceCount == null ? 0 : paceCount;
         if (count == 0 || paceSum == null) return 0;
         return (double) paceSum / count;
     }
