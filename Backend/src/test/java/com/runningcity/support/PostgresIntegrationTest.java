@@ -44,6 +44,11 @@ public abstract class PostgresIntegrationTest {
         POSTGRES.start();
     }
 
+    /** 같은 컨테이너를 쓰려는 다른 종류의 테스트(앱 전체 기동 등)를 위한 접근자. */
+    public static PostgreSQLContainer<?> postgres() {
+        return POSTGRES;
+    }
+
     private static final AtomicLong USER_ID = new AtomicLong(1_000);
 
     @DynamicPropertySource
