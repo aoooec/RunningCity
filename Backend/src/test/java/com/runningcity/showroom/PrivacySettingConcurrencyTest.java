@@ -138,6 +138,19 @@ class PrivacySettingConcurrencyTest extends PostgresIntegrationTest {
     }
 
     @Test
+    @DisplayName("요청에 태그 목록이 없으면 설정만 바꾸고 태그는 그대로 둔다")
+    void missingTagListKeepsExistingTags() {
+        long user = newUser(1);
+        privacySettingService.savePrivacySetting(user, request(false, List.of("keep")));
+
+        privacySettingService.savePrivacySetting(user, request(true, null));
+
+        PrivacySettingResponse saved = privacySettingService.getPrivacySetting(user);
+        assertThat(saved.isGlobalPublic()).isTrue();
+        assertThat(saved.getTags()).containsExactly("keep");
+    }
+
+    @Test
     @DisplayName("묶음 조회는 사용자별로 단건 조회와 같은 값을 주고, 설정이 없으면 기본값(모두 공개)을 준다")
     void batchReadMatchesSingleRead() {
         long withSetting = newUser(1);

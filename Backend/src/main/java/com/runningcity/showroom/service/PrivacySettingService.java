@@ -38,6 +38,11 @@ public class PrivacySettingService {
         mapper.updateEntity(setting, req);
         settingRepo.save(setting);
 
+        // 요청에 태그 목록이 없으면 태그는 건드리지 않는다. 빈 목록([])이면 모두 지운다.
+        if (req.getTags() == null) {
+            return;
+        }
+
         // Tags 업데이트
         tagRepo.deleteAllByUserId(userId);
 
