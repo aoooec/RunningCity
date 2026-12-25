@@ -272,7 +272,7 @@ CREATE TABLE IF NOT EXISTS gacha_history (
      user_id BIGINT NOT NULL,                 -- 뽑은 유저
      item_id BIGINT NOT NULL REFERENCES boutique_items(item_id) ON DELETE CASCADE,
     rarity VARCHAR(20) NOT NULL CHECK (rarity IN ('common', 'rare', 'epic', 'legendary')), -- 등급 (common, rare, epic, legendary)
-    draw_type VARCHAR(20) DEFAULT 'single' CHECK (draw_type IN ('single', 'multi')), ,  -- 단일 / 10연 등 구분
+    draw_type VARCHAR(20) DEFAULT 'single' CHECK (draw_type IN ('single', 'multi')),  -- 단일 / 10연 등 구분
      draw_time timestamptz DEFAULT now(),     -- 뽑은 시간
      session_id UUID DEFAULT gen_random_uuid() -- 10연차 단위 묶음
      );
@@ -435,7 +435,9 @@ CREATE TABLE IF NOT EXISTS privacy_settings (
     show_max_distance BOOLEAN NOT NULL DEFAULT TRUE,
     show_avg_pace BOOLEAN NOT NULL DEFAULT TRUE,
     show_best_pace BOOLEAN NOT NULL DEFAULT TRUE,
-    show_hiking_count BOOLEAN NOT NULL DEFAULT TRUE
+    show_hiking_count BOOLEAN NOT NULL DEFAULT TRUE,
+    -- 사용자당 한 행
+    CONSTRAINT uk_privacy_settings_user UNIQUE (user_id)
 );
 
 
@@ -486,5 +488,7 @@ CREATE TABLE IF NOT EXISTS daily_mission (
     CONSTRAINT ck_daily_mission_nonneg
     CHECK (target_km >= 0 AND current_km >= 0),
     CONSTRAINT fk_daily_mission_user
-    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE
+    FOREIGN KEY (user_id) REFERENCES users(user_id) ON DELETE CASCADE,
+    -- 같은 사용자·같은 날짜의 미션은 한 행 (DailyMission 엔티티의 uk_daily_mission_user_date와 같다)
+    CONSTRAINT uk_daily_mission_user_date UNIQUE (user_id, created_at)
     );

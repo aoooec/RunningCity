@@ -7,4 +7,6 @@ import java.util.Optional;
 
 public interface UserCompleteSpriteRepository extends JpaRepository<UserCompleteSprite, Long> {
     Optional<UserCompleteSprite> findByUserId(Long userId);
+
+    java.util.List<UserCompleteSprite> findAllByUserIdIn(java.util.Collection<Long> userIds);
 }

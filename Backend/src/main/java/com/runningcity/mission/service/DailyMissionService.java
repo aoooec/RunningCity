@@ -11,6 +11,7 @@ import com.runningcity.onboarding.repository.UserPreferenceRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
@@ -19,6 +20,7 @@ import java.time.ZonedDateTime;
 public class DailyMissionService {
 
     private static final double DEFAULT_TARGET_KM = 5.0;
+    private static final double METERS_PER_KM = 1000.0;
 
     // 🔴 개발용: run_session에 기록 없으면 이 값으로 오늘 뛴 거리로 간주
     private static final boolean DEV_FAKE_TODAY_KM = false;
@@ -28,37 +30,37 @@ public class DailyMissionService {
     private final UserPreferenceRepository userPreferenceRepository;
     private final RunSessionReadRepository runSessionReadRepository;
     private final UserRepository userRepository;
+    private final Clock clock;
 
     public DailyMissionService(
             DailyMissionRepository dailyMissionRepository,
             UserPreferenceRepository userPreferenceRepository,
             RunSessionReadRepository runSessionReadRepository,
-            UserRepository userRepository
+            UserRepository userRepository,
+            Clock clock
     ) {
         this.dailyMissionRepository = dailyMissionRepository;
         this.userPreferenceRepository = userPreferenceRepository;
         this.runSessionReadRepository = runSessionReadRepository;
         this.userRepository = userRepository;
+        this.clock = clock;
     }
 
     private ZonedDateTime nowSeoul() {
-        return ZonedDateTime.now(ZoneId.of("Asia/Seoul"));
+        return ZonedDateTime.now(clock).withZoneSameInstant(ZoneId.of("Asia/Seoul"));
     }
 
     private ZonedDateTime todayStartSeoul() {
         return nowSeoul().toLocalDate().atStartOfDay(ZoneId.of("Asia/Seoul"));
     }
 
-    private ZonedDateTime todayEndSeoul() {
-        return todayStartSeoul().plusDays(1);
-    }
-
     /**
      * 오늘 미션 조회
      */
     public DailyMissionResponse getTodayMission(Long userId) {
+        // "오늘"은 요청당 한 번만 정한다. 시작과 끝을 따로 읽으면 그 사이에 자정이 지날 때 범위가 이틀이 된다.
         ZonedDateTime todayStart = todayStartSeoul();
-        ZonedDateTime todayEnd = todayEndSeoul();
+        ZonedDateTime todayEnd = todayStart.plusDays(1);
 
         double targetKm = loadTargetKm(userId);
         double todayRunKm = loadTodayRunKm(userId, todayStart, todayEnd);
@@ -79,8 +81,9 @@ public class DailyMissionService {
      * 오늘 보상 수령
      */
     public DailyMissionResponse claimToday(Long userId) {
+        // "오늘"은 요청당 한 번만 정한다. 시작과 끝을 따로 읽으면 그 사이에 자정이 지날 때 범위가 이틀이 된다.
         ZonedDateTime todayStart = todayStartSeoul();
-        ZonedDateTime todayEnd = todayEndSeoul();
+        ZonedDateTime todayEnd = todayStart.plusDays(1);
 
         DailyMission mission = dailyMissionRepository.findByUserIdAndDate(userId, todayStart)
                 .orElseThrow(() -> new IllegalArgumentException(CommonResponseCode.DAILY_MISSION_NOT_FOUND.getMessage()));
@@ -95,7 +98,9 @@ public class DailyMissionService {
         if (!mission.isCompleted()) {
             throw new IllegalArgumentException(CommonResponseCode.DAILY_MISSION_NOT_COMPLETED.getMessage());
         }
-        if (mission.isClaimed()) {
+        // 읽어 온 claimed 값으로 판단하지 않는다. 동시에 온 수령 요청도 같은 "받지 않음"을 읽었을 수 있다.
+        // DB에서 "받지 않았으면 받음으로" 바꾸는 데 성공한 요청만 적립으로 넘어간다.
+        if (dailyMissionRepository.markClaimedIfUnclaimed(mission.getMissionId()) == 0) {
             throw new IllegalArgumentException(CommonResponseCode.DAILY_MISSION_ALREADY_CLAIMED.getMessage());
         }
 
@@ -146,15 +151,11 @@ public class DailyMissionService {
     }
 
     private DailyMission createDefaultMission(Long userId, ZonedDateTime date, double targetKm) {
-        DailyMission mission = new DailyMission();
-        mission.setUserId(userId);
-        mission.setDate(date);
-        mission.setTargetKm(targetKm);
-        mission.setCurrentKm(0.0);
-        mission.setCompleted(false);
-        mission.setClaimed(false);
-        mission.setUpdatedAt(nowSeoul());
-        return dailyMissionRepository.save(mission);
+        // 첫 요청이 동시에 두 건 오면 둘 다 "없음"을 보고 여기로 온다.
+        // 먼저 커밋한 쪽의 행만 남기고, 진 쪽은 그 행을 다시 읽어 쓴다.
+        dailyMissionRepository.insertIfAbsent(userId, date, targetKm);
+        return dailyMissionRepository.findByUserIdAndDate(userId, date)
+                .orElseThrow(() -> new IllegalStateException("daily_mission row missing after insertIfAbsent"));
     }
 
     private DailyMissionResponse toResponse(DailyMission mission) {
@@ -190,7 +191,8 @@ public class DailyMissionService {
     }
 
     /**
-     * run_session 테이블에서 오늘 뛴 거리 합계 읽기
+     * run_session 테이블에서 오늘 뛴 거리 합계를 km로 읽기
+     * total_distance는 미터로 저장된다(리포트도 1000으로 나눠 km로 보여 준다). 목표는 km라서 여기서 맞춘다.
      * + 개발 중이면 0일 때 강제로 값 채우기
      */
     private double loadTodayRunKm(Long userId, ZonedDateTime start, ZonedDateTime end) {
@@ -198,7 +200,7 @@ public class DailyMissionService {
                 userId,
                 start.toOffsetDateTime(),
                 end.toOffsetDateTime()
-        );
+        ) / METERS_PER_KM;
 
         // 개발모드 켜져있고, 오늘 기록이 전혀 없으면 가짜 값 사용
         if (DEV_FAKE_TODAY_KM && real <= 0.0001) {

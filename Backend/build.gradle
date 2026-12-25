@@ -48,6 +48,9 @@ dependencies {
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test' //Spring Boot + JUnit + Mockito 통합 환경이 전부 세팅
     testImplementation 'org.springframework.security:spring-security-test' // Spring Security 테스트 전용 라이브러리
+    // DB가 필요한 테스트는 PostgreSQL(PostGIS) 컨테이너를 띄워 실제 스키마(runningcity.sql)로 돌린다. Docker 필요.
+    testImplementation 'org.testcontainers:junit-jupiter'
+    testImplementation 'org.testcontainers:postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher' // JUnit Platform을 실행(run)할 때 필요한 런타임 구성요소
 }
 

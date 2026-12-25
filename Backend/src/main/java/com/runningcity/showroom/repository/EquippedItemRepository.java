@@ -17,6 +17,7 @@ public interface EquippedItemRepository extends JpaRepository<UserEquippedItem, 
     @Query(value = "DELETE FROM user_equipped_items WHERE user_id = :userId", nativeQuery = true)
     void deleteAllByUserId(@Param("userId") Long userId);
 
+    // 정렬식의 분류 값은 소문자다(ItemCategory와 같다). 대문자와 비교하면 어느 분기에도 맞지 않아 분류 순서가 적용되지 않는다.
     @Query("""
         SELECT new com.runningcity.showroom.dto.UserEquippedItemResponse(
             u.equippedId,
@@ -32,10 +33,10 @@ public interface EquippedItemRepository extends JpaRepository<UserEquippedItem, 
         WHERE u.userId = :userId
         ORDER BY 
             CASE b.category
-                WHEN 'BODIES' THEN 1
-                WHEN 'CLOTHES' THEN 2
-                WHEN 'HAIR' THEN 3
-                WHEN 'HEAD' THEN 4
+                WHEN 'bodies' THEN 1
+                WHEN 'clothes' THEN 2
+                WHEN 'hair' THEN 3
+                WHEN 'head' THEN 4
             END,
             b.subcategory
     """)
@@ -53,4 +54,32 @@ public interface EquippedItemRepository extends JpaRepository<UserEquippedItem, 
      * @return 해당 유저들의 모든 장착 아이템 목록
      */
     List<UserEquippedItem> findAllByUserIdIn(List<Long> userIds);
+
+    /**
+     * findEquippedItemsByUserId의 여러 사용자 판. 사용자 안에서의 정렬은 같다.
+     */
+    @Query("""
+        SELECT new com.runningcity.showroom.dto.UserEquippedItemRow(
+            u.userId,
+            u.equippedId,
+            u.itemId,
+            b.category,
+            b.subcategory,
+            b.style,
+            b.basePath
+        )
+        FROM UserEquippedItem u
+        JOIN Boutique b ON u.itemId = b.itemId
+        WHERE u.userId IN :userIds
+        ORDER BY
+            u.userId,
+            CASE b.category
+                WHEN 'bodies' THEN 1
+                WHEN 'clothes' THEN 2
+                WHEN 'hair' THEN 3
+                WHEN 'head' THEN 4
+            END,
+            b.subcategory
+    """)
+    List<com.runningcity.showroom.dto.UserEquippedItemRow> findEquippedItemRowsByUserIdIn(@Param("userIds") List<Long> userIds);
 }

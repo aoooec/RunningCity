@@ -2,9 +2,12 @@
 package com.runningcity.mission.entity;
 
 import jakarta.persistence.*;
+import org.hibernate.annotations.DynamicUpdate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
+// 바뀐 컬럼만 UPDATE한다. 행 전체를 다시 쓰면 조회 요청이 다른 요청이 바꾼 claimed를 옛 값으로 덮어쓴다.
+@DynamicUpdate
 @Entity
 @Table(name = "weekly_mission",
        uniqueConstraints = @UniqueConstraint(name = "uk_weekly_mission_user_week",
