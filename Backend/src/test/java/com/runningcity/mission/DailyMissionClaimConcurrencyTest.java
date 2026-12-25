@@ -63,7 +63,7 @@ class DailyMissionClaimConcurrencyTest extends PostgresIntegrationTest {
                                          total_steps, total_distance, total_calories, avg_heart_rate,
                                          duration, avg_cadence, avg_pace, elevation,
                                          cadence_records, heart_rate_records)
-                VALUES (?, 'NORMAL', 'PHONE', ?, ?, 1000, 6.0, 50, 130, 3600, 160, 300, 10, '[]'::jsonb, '[]'::jsonb)
+                VALUES (?, 'NORMAL', 'PHONE', ?, ?, 1000, 6000.0, 50, 130, 3600, 160, 300, 10, '[]'::jsonb, '[]'::jsonb)
                 """, user, Timestamp.from(NOON.minusHours(3).toInstant()), Timestamp.from(NOON.minusHours(2).toInstant()));
         assertThat(dailyMissionService.getTodayMission(user).isCompleted()).isTrue();
         return user;

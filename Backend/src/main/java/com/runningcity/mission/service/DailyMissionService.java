@@ -20,6 +20,7 @@ import java.time.ZonedDateTime;
 public class DailyMissionService {
 
     private static final double DEFAULT_TARGET_KM = 5.0;
+    private static final double METERS_PER_KM = 1000.0;
 
     // 🔴 개발용: run_session에 기록 없으면 이 값으로 오늘 뛴 거리로 간주
     private static final boolean DEV_FAKE_TODAY_KM = false;
@@ -190,7 +191,8 @@ public class DailyMissionService {
     }
 
     /**
-     * run_session 테이블에서 오늘 뛴 거리 합계 읽기
+     * run_session 테이블에서 오늘 뛴 거리 합계를 km로 읽기
+     * total_distance는 미터로 저장된다(리포트도 1000으로 나눠 km로 보여 준다). 목표는 km라서 여기서 맞춘다.
      * + 개발 중이면 0일 때 강제로 값 채우기
      */
     private double loadTodayRunKm(Long userId, ZonedDateTime start, ZonedDateTime end) {
@@ -198,7 +200,7 @@ public class DailyMissionService {
                 userId,
                 start.toOffsetDateTime(),
                 end.toOffsetDateTime()
-        );
+        ) / METERS_PER_KM;
 
         // 개발모드 켜져있고, 오늘 기록이 전혀 없으면 가짜 값 사용
         if (DEV_FAKE_TODAY_KM && real <= 0.0001) {
