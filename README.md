@@ -89,9 +89,15 @@ AI 리포트가 그날 러닝을 분석해 줍니다.
 
 ## 3. 서비스 아키텍처 & 기술 스택
 
-### 아키텍처
+### 서비스 아키텍처
 
-<img src="./asset/architecture.png" alt="RunningCity 서비스 아키텍처" width="560">
+달린 기록이 보상이 되고, 보상이 캐릭터와 쇼룸으로 이어지는 흐름입니다.
+
+<img src="./asset/architecture-service.png" alt="RunningCity 서비스 아키텍처" width="520">
+
+### 기술 아키텍처
+
+<img src="./asset/architecture-tech.png" alt="RunningCity 기술 아키텍처" width="820">
 
 - **워치 → 폰 → 웹뷰**: Wear OS 앱이 달리는 동안 심박·위치·페이스를 재서 Wearable Data Layer로 폰에 보냅니다. 폰의 Android 앱은 React 웹앱을 WebView로 띄우고, 웹앱은 `window.Android` 브리지로 러닝 시작·정지와 워치 연동을 요청합니다.
 - **Nginx**: 프런트 정적 파일과 상점 아이템 이미지(`/store-assets/`)를 내려 주고 `/api/`를 백엔드로 넘깁니다.
@@ -100,7 +106,7 @@ AI 리포트가 그날 러닝을 분석해 줍니다.
 - **AI 리포트**: 러닝 기록을 OpenAI API에 보내 분석 문장을 받습니다. 요청을 붙잡지 않도록 비동기로 처리합니다.
 - **배포**: 프로젝트 당시 GitLab CI가 `develop` 브랜치 변경을 서버의 Docker Compose에 반영했습니다. 프런트는 릴리스 폴더를 새로 만들고 링크를 바꾸는 방식입니다([.gitlab-ci.yml](.gitlab-ci.yml), [deploy/](deploy/)).
 
-프로젝트 당시 발표 자료에 쓴 그림은 [Document/기술 아키텍쳐.png](<./Document/기술 아키텍쳐.png>)에 있습니다. 위 그림은 이 저장소의 코드와 배포 설정에 있는 것만 그렸습니다(원본 [architecture.dot](./asset/architecture.dot), 벡터 [architecture.svg](./asset/architecture.svg)).
+프로젝트 당시 발표 자료에 쓴 그림은 [Document/기술 아키텍쳐.png](<./Document/기술 아키텍쳐.png>)에 있습니다. 위 두 그림은 이 저장소의 코드와 배포 설정에 있는 것만 그렸습니다(원본 [architecture-service.d2](./asset/architecture-service.d2), [architecture-tech.d2](./asset/architecture-tech.d2)).
 
 ### 기술 스택
 
