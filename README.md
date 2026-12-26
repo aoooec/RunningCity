@@ -24,7 +24,7 @@ RunningCity는 실제로 달린 기록으로 캐릭터를 키우는 러닝 앱�
 워치를 감지해 연동하고, 워치가 잰 GPS·심박 데이터를 앱으로 전달합니다.  
 연동 상태는 화면에서 확인할 수 있습니다.
 
-<img src="./asset/Adobe%20Express%20-%201.%EC%9B%8C%EC%B9%98%20%EC%97%B0%EB%8F%99.gif" alt="워치 연동 화면" width="240">
+<img src="./asset/Adobe%20Express%20-%201.%EC%9B%8C%EC%B9%98%20%EC%97%B0%EB%8F%99.gif" alt="워치 연동 화면" width="640">
 
 ---
 
@@ -32,7 +32,7 @@ RunningCity는 실제로 달린 기록으로 캐릭터를 키우는 러닝 앱�
 버튼을 누르면 러닝 화면으로 들어갑니다.  
 달리는 동안 거리·페이스·심박·시간을 확인할 수 있습니다.
 
-<img src="./asset/2.%20%EC%97%90%EB%84%88%EC%A7%80%20%EB%AA%A8%EC%9C%BC%EA%B8%B0.gif" alt="러닝 화면" width="240">
+<img src="./asset/2.%20%EC%97%90%EB%84%88%EC%A7%80%20%EB%AA%A8%EC%9C%BC%EA%B8%B0.gif" alt="러닝 화면" width="640">
 
 ---
 
@@ -40,7 +40,7 @@ RunningCity는 실제로 달린 기록으로 캐릭터를 키우는 러닝 앱�
 러닝으로 얻은 재화로 가챠를 돌리거나 상점에서 아이템을 삽니다.  
 얻은 아이템으로 캐릭터를 꾸밉니다.
 
-<img src="./asset/3.%20%EB%B6%80%EB%9D%A0%EB%81%84.gif" alt="상점·가챠 화면" width="240">
+<img src="./asset/3.%20%EB%B6%80%EB%9D%A0%EB%81%84.gif" alt="상점·가챠 화면" width="640">
 
 ---
 
@@ -48,7 +48,7 @@ RunningCity는 실제로 달린 기록으로 캐릭터를 키우는 러닝 앱�
 매일 바뀌는 "활성 기지"를 찾아가 달리는 모드입니다.  
 기지는 공공데이터에 있는 달리기 좋은 코스이고, 여기서 달리면 경험치와 재화를 추가로 얻습니다.
 
-<img src="./asset/4.%20%EA%B8%B0%EC%A7%80%20%EC%9E%A0%EC%9E%85.gif" alt="잠입 모드 화면" width="240">
+<img src="./asset/4.%20%EA%B8%B0%EC%A7%80%20%EC%9E%A0%EC%9E%85.gif" alt="잠입 모드 화면" width="640">
 
 ---
 
@@ -56,7 +56,7 @@ RunningCity는 실제로 달린 기록으로 캐릭터를 키우는 러닝 앱�
 가챠와 상점에서 얻은 아이템으로 캐릭터를 꾸미는 공간입니다.  
 꾸민 캐릭터는 다른 사용자에게 공개할 수 있습니다.
 
-<img src="./asset/5.%20%EB%82%B4%20%EC%82%AC%EB%AC%B4%EC%8B%A4%20%EC%98%B7.gif" alt="내 사무실 화면" width="240">
+<img src="./asset/5.%20%EB%82%B4%20%EC%82%AC%EB%AC%B4%EC%8B%A4%20%EC%98%B7.gif" alt="내 사무실 화면" width="640">
 
 ---
 
@@ -65,7 +65,7 @@ RunningCity는 실제로 달린 기록으로 캐릭터를 키우는 러닝 앱�
 친구가 아닌 사용자는 무작위로 나옵니다.  
 내 캐릭터도 쇼룸에 전시됩니다.
 
-<img src="./asset/6.%20%EC%B9%9C%EA%B5%AC%20%EC%87%BC%EB%A3%B8.gif" alt="친구 쇼룸 화면" width="240">
+<img src="./asset/6.%20%EC%B9%9C%EA%B5%AC%20%EC%87%BC%EB%A3%B8.gif" alt="친구 쇼룸 화면" width="640">
 
 ---
 
@@ -74,7 +74,7 @@ RunningCity는 실제로 달린 기록으로 캐릭터를 키우는 러닝 앱�
 기록 목록에서 상세로 들어가면 달린 경로가 지도 위에 선으로 표시됩니다.  
 AI 리포트가 그날 러닝을 분석해 줍니다.
 
-<img src="./asset/7.%EA%B8%B0%EB%A1%9D.gif" alt="기록·AI 리포트 화면" width="240">
+<img src="./asset/7.%EA%B8%B0%EB%A1%9D.gif" alt="기록·AI 리포트 화면" width="640">
 
 ---
 
